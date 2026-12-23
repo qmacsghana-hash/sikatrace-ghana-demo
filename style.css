@@ -41,3 +41,16 @@ svg text{font-family:inherit}.mine{cursor:pointer}
 canvas{max-width:100%;border-radius:8px}
 .block{border:1px solid var(--ln);border-radius:8px;padding:9px 12px;margin:6px 0;background:#fff;cursor:pointer}.block.bk{border-color:var(--rd);background:#fdeaee}.block:hover{border-color:var(--gd)}
 .step{display:flex;gap:8px;margin:5px 0;font-size:13px}.step i{font-style:normal;background:var(--gn);color:#fff;border-radius:50%;width:20px;height:20px;text-align:center;line-height:20px;font-size:11px;flex-shrink:0}.step.no i{background:var(--rd)}
+
+.logobox{background:#fff;border-radius:10px;padding:8px 10px;margin-bottom:8px}.logobox img{width:100%;display:block}
+.demotag{color:var(--gd);font-size:10px;letter-spacing:2px;font-weight:700;margin:0 0 16px 2px}
+.brandhead{display:flex;align-items:center;gap:12px;margin-bottom:10px}.brandhead img{height:44px}
+.live{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:#C00828;font-size:12px}.live i{width:9px;height:9px;border-radius:50%;background:#C00828;animation:pulse 1.2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(192,8,40,.6)}100%{box-shadow:0 0 0 10px rgba(192,8,40,0)}}
+.stage{background:#fff;border:1px solid var(--ln);border-radius:10px;padding:12px;text-align:center}.stage .n{font-size:22px;font-weight:800}.stage .l{font-size:11px;color:var(--mut)}.stage.hot{border-color:var(--gd);box-shadow:0 0 0 3px rgba(192,160,48,.25)}
+.arrow{align-self:center;color:var(--gd);font-weight:800}
+.pipe{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:14px}
+@media(max-width:900px){.pipe{grid-template-columns:repeat(2,1fr)}}
+.mb td.r,.mb th.r{text-align:right}.mbtotal td{font-weight:800;border-top:2px solid var(--bk)}
+.flow{display:flex;height:34px;border-radius:6px;overflow:hidden;margin:8px 0}.flow div{color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
+.ping{animation:ping 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}@keyframes ping{0%{transform:scale(1);opacity:.9}100%{transform:scale(3.2);opacity:0}}
