@@ -14,7 +14,7 @@ async function merkle(hs){if(!hs.length)return await sha256('');let l=hs.slice()
 class Ledger{
   constructor(){this.blocks=[];this.actors={};this.listeners=[]}
   async init(){
-    const defs=[['AGT-0417','Agent K. Mensah (Tier 2 buyer)'],['AGT-0231','Agent A. Boateng (Tier 1 buyer)'],['REF-02','Accra Gold Refinery operator'],['GB-OPS','GoldBod operations'],['MC-REG','Minerals Commission registry'],['CUS-01','Customs officer, KIA']];
+    const defs=[['AGT-0417','Agent K. Mensah (Tier 2 buyer)'],['AGT-0231','Agent A. Boateng (Tier 1 buyer)'],['REF-02','Accra Gold Refinery operator'],['GB-OPS','GoldBod operations'],['MC-REG','Minerals Commission registry'],['CUS-01','Customs officer, KIA'],['TRK-01','Transport operator system'],['TF-01','Joint task force checkpoint'],['SAT-01','Satellite analytics service']];
     for(const [id,name] of defs){const k=await newKey();this.actors[id]={id,name,key:k,pub:k.pub}}
     this.blocks=[];await this._append([],'GENESIS');
   }

@@ -21,19 +21,41 @@ const CONC={};
 ['Damang','Damang Block E','Tarkwa-Nsuaem','Western','Small-scale licence','Authorised','2028-10-31',110],
 ['Wassa Akropong','Wassa Akropong Block B','Wassa Amenfi East','Western','Small-scale licence','Expired','2026-10-31',100]].forEach(([m,name,dist,reg,type,st,exp,q],i)=>{CONC[m]={id:'GH-ASM-'+String(101+i).padStart(4,'0'),name,district:dist,region:reg,type,status:st,expiry:exp,quota:q,holder:(type.startsWith('Community')?'Community Mining Scheme, ':'')+m+' '+(type.startsWith('Community')?'Assembly':'Miners Association')}});
 const MBMIN=.96,MBMAX=.995;
-let L,backup=null,view='ops',tab={},liveOn=true,simT=null,simBusy=false,lastMine=null;
-const NAV=[['ops','National command centre'],['live','Live tracker'],['agent','Buyer agent app'],['conc','Authorised concessions'],['bar','Gold bar tagging'],['mb','Mass balance'],['verify','Verify a bar'],['trace','Lot passport'],['alerts','Galamsey alerts'],['rev','Revenue model'],['chain','Blockchain explorer']];
+const UNREG={id:'NOT FOUND',name:'Unregistered site',holder:'Unknown',type:'None',district:'-',region:'-',status:'Not registered',expiry:'-',quota:0};
+const getC=m=>m==='__unreg'?UNREG:CONC[m];
+const CPS={'Tarkwa checkpoint':[5.36,-1.95],'Kumasi depot':[6.72,-1.55],'Nkawkaw checkpoint':[6.55,-0.77],'Kintampo checkpoint':[8.06,-1.73],'Accra refinery':[5.58,-0.20]};
+const ROUTE_S=['Tarkwa checkpoint','Kumasi depot','Nkawkaw checkpoint','Accra refinery'],ROUTE_N=['Kintampo checkpoint','Kumasi depot','Nkawkaw checkpoint','Accra refinery'];
+const routeFor=m=>(m==='Talensi'||m==='Nadowli')?ROUTE_N:ROUTE_S;
+const plate=()=>'G'+'WESN'[Math.floor(Math.random()*4)]+' '+(1000+Math.floor(Math.random()*8999))+'-26';
+function classify(la,lo){
+  let best=null;for(const m of Object.keys(CONC)){const[ml,mo]=G.mineLL[m];const dd=Math.hypot(la-ml,(lo-mo)*K);if(dd<=0.13&&(!best||dd<best.d))best={m,d:dd}}
+  const res=inPoly(la,lo,RESERVE);
+  if(res)return{kind:'illegal',label:'Illegal · protected forest reserve',conc:best?CONC[best.m]:null};
+  if(!best)return{kind:'illegal',label:'Illegal · no concession',conc:null};
+  const c=CONC[best.m];if(c.status!=='Authorised')return{kind:'illegal',label:'Illegal · concession '+c.status.toLowerCase(),conc:c};
+  return{kind:'licensed',label:'Licensed site (monitor)',conc:c};
+}
+const SITES0=[[6.45,-2.30,41,'Ankobra headwaters'],[6.10,-2.12,18,'Offin river bank'],[10.08,-2.63,12,'Nadowli plateau'],[5.57,-2.02,26,'Wassa river bank'],[7.15,-2.25,33,'Tano river bank'],[5.80,-1.42,15,'Pra river bank'],[9.90,-1.05,9,'Talensi outskirts'],[5.31,-1.98,7,'Tarkwa pit edge']];
+let L,backup=null,view='ops',tab={},liveOn=true,simT=null,simBusy=false,lastMine=null,siteN=0;
+const NAV=[['ops','National command centre'],['dash','Live dashboard'],['live','Live tracker'],['track','Chain of custody'],['intel','Illegal activity map'],['agent','Buyer agent app'],['conc','Authorised concessions'],['bar','Gold bar tagging'],['mb','Mass balance'],['verify','Verify a bar'],['trace','Lot passport'],['alerts','Galamsey alerts'],['rev','Revenue model'],['chain','Blockchain explorer']];
 
 function derive(){
-  const ev=L.events(),lots={},bars={},alerts=[],exp=[];
+  const ev=L.events(),lots={},bars={},alerts=[],exp=[],sites=[],icpt=[];
   for(const e of ev){const p=e.payload;
     if(e.type==='PURCHASE'){lots[p.lot]={...p,actor:e.actor,ts:e.ts,h:e.height,used:false,flag:p.flag};if(p.flag)alerts.push({...p,actor:e.actor,ts:e.ts,h:e.height,status:'OPEN'})}
     if(e.type==='MB_CLEARED'&&bars[p.bar]){bars[p.bar].mb={...bars[p.bar].mb,ok:true,cleared:true};bars[p.bar].hist.push({t:e.type,ts:e.ts,h:e.height,actor:e.actor})}
-    if(e.type==='BAR_REGISTERED'){bars[p.bar]={...p,status:'REGISTERED',ts:e.ts,hist:[{t:'BAR_REGISTERED',ts:e.ts,h:e.height,actor:e.actor}]};p.lots.forEach(l=>{if(lots[l])lots[l].used=true})}
+    if(e.type==='BAR_REGISTERED'){bars[p.bar]={...p,status:'REGISTERED',ts:e.ts,hist:[{t:'BAR_REGISTERED',ts:e.ts,h:e.height,actor:e.actor}]};p.lots.forEach(l=>{if(lots[l]){lots[l].used=true;lots[l].bar=p.bar}})}
     if(['VAULT_IN','ASSAYED','EXPORT_SEALED','EXPORT_CLEARED'].includes(e.type)&&bars[p.bar]){bars[p.bar].status=e.type;bars[p.bar].hist.push({t:e.type,ts:e.ts,h:e.height,actor:e.actor})}
+    if(e.type==='DISPATCH'&&lots[p.lot]){lots[p.lot].dispatch={vehicle:p.vehicle,waybill:p.waybill,route:p.route,ts:e.ts};lots[p.lot].cp=0;lots[p.lot].lastCp=null}
+    if(e.type==='CHECKPOINT'&&lots[p.lot]){lots[p.lot].cp=p.idx+1;lots[p.lot].lastCp=p.cp;lots[p.lot].cpTs=e.ts}
+    if(e.type==='ARRIVE'&&lots[p.lot]){lots[p.lot].arrived=true;lots[p.lot].cp=99}
+    if(e.type==='TRANSPORT_INTERCEPT')icpt.push({...p,ts:e.ts,h:e.height,status:'OPEN'});
+    if(e.type==='INTERCEPT_ACTION'){const x=icpt.find(i=>i.id===p.id);if(x)x.status=p.action}
+    if(e.type==='SITE_DETECTED')sites.push({...p,cls:classify(p.lat,p.lon),ts:e.ts,h:e.height,status:'OPEN'});
+    if(e.type==='SITE_ACTION'){const x=sites.find(i=>i.id===p.id);if(x)x.status=p.action}
     if(e.type==='ALERT_ACTION'){const a=alerts.find(x=>x.lot===p.lot);if(a)a.status=p.action}
   }
-  return{lots,bars,alerts,ev};
+  return{lots,bars,alerts,ev,sites,icpt};
 }
 async function seed(){
   L=new SK.Ledger();await L.init();
@@ -43,6 +65,15 @@ async function seed(){
     const lat=+(la+(Math.random()-.5)*.03).toFixed(4),lon=+(lo+(Math.random()-.5)*.03).toFixed(4);
     await L.submit('PURCHASE',{lot:'LOT-'+(n+i),miner:MINERS[i%MINERS.length],mine:m,grams:g,purity:+(88+Math.random()*7).toFixed(1),lat,lon,price:Math.round(g*(95+Math.random()*3)),flag:false,conc:CONC[m].id},i%2?'AGT-0231':'AGT-0417',now+i*3600000);
   }
+  {const dd=derive(),ks=Object.keys(dd.lots);
+   for(let i=0;i<ks.length;i++){const l=dd.lots[ks[i]];if(i>=7)continue;const route=routeFor(l.mine),v=plate();
+     await L.submit('DISPATCH',{lot:l.lot,vehicle:v,waybill:'WB-'+(7000+i),route,from:l.mine,to:'Accra refinery'},'TRK-01',now+i*3600000+1800000);
+     const stop=i<5?route.length-1:1;
+     for(let k=0;k<stop;k++)await L.submit('CHECKPOINT',{lot:l.lot,cp:route[k],idx:k,ok:true},'TF-01',now+i*3600000+2400000+k*600000);
+     if(i<5)await L.submit('ARRIVE',{lot:l.lot,at:'Accra refinery'},'REF-02',now+i*3600000+4000000)}
+   for(const [la,lo,ha,nm] of SITES0){siteN++;await L.submit('SITE_DETECTED',{id:'GS-'+String(siteN).padStart(3,'0'),lat:la,lon:lo,ha,near:nm,ndvi:+(-(0.18+Math.random()*.2)).toFixed(2)},'SAT-01',now+5*86400000+siteN*3600000)}
+   await L.submit('TRANSPORT_INTERCEPT',{id:'IC-001',vehicle:'GE 5523-26',cp:'Kumasi depot',grams:640,reason:'No waybill on chain',lat:CPS['Kumasi depot'][0],lon:CPS['Kumasi depot'][1]},'TF-01',now+5.2*86400000);
+   await L.submit('TRANSPORT_INTERCEPT',{id:'IC-002',vehicle:'GN 8801-26',cp:'Nkawkaw checkpoint',grams:320,reason:'Waybill signature invalid',lat:CPS['Nkawkaw checkpoint'][0],lon:CPS['Nkawkaw checkpoint'][1]},'TF-01',now+5.6*86400000)}
   const d=derive();const ids=Object.keys(d.lots).slice(0,3);
   await mintBar(ids,'REF-02',true);
   const b=Object.keys(derive().bars)[0];
@@ -67,12 +98,19 @@ function nav(){$('#nav').innerHTML=NAV.map(([k,t])=>`<button data-v="${k}" class
   document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{view=b.dataset.v;render()})}
 async function chainStat(){const r=await L.verifyChain();const el=$('#chainstat');el.className='pill '+(r.ok?'ok':'bad');el.textContent=r.ok?'Chain verified · '+L.blocks.length+' blocks':'CHAIN INTEGRITY FAILED';return r}
 function mapSVG(d,opts={}){
+  const LY=opts.layers||{};
   const flagged=new Set(d.alerts.filter(a=>a.status==='OPEN').map(a=>a.mine));
   const reg=G.regions.map(r=>`<path d="${r.d}" fill="#f1ede6" stroke="#b9b2a6" stroke-width=".8"/>`).join('');
   const rp=RESERVE.map(([la,lo])=>prj(la,lo).join(',')).join(' ');
   const ms=Object.entries(G.mines).map(([n,[x,y]])=>{const cnt=Object.values(d.lots).filter(l=>l.mine===n).length;const f=flagged.has(n);return`<g class="mine" data-m="${n}"><circle cx="${x}" cy="${y}" r="${f?9:5+Math.min(cnt,6)}" fill="${f?'#C00828':'#C0A030'}" fill-opacity=".85" stroke="#fff" stroke-width="1.5"/><text x="${x+10}" y="${y+3}" font-size="9" fill="#333">${n}</text></g>`}).join('');
   const cs=Object.entries(G.cities).map(([n,[x,y]])=>`<rect x="${x-3}" y="${y-3}" width="6" height="6" fill="#101018"/><text x="${x+7}" y="${y+3}" font-size="9" font-weight="700">${n}</text>`).join('');
-  return`<svg viewBox="0 0 ${G.W} ${G.H}" style="width:100%;max-height:560px">${reg}<polygon points="${rp}" fill="#287848" fill-opacity=".28" stroke="#287848" stroke-dasharray="4 3"/><text x="${prj(6.3,-2.5)[0]}" y="${prj(6.3,-2.5)[1]-70}" font-size="8" fill="#1d5c36">Protected forest reserve (illustrative)</text>${ms}${cs}</svg>`}
+  let extra='';
+  if(LY.conc)extra+=Object.entries(CONC).map(([m,c])=>{const[x,y]=G.mines[m];return`<circle cx="${x}" cy="${y}" r="13" fill="${c.status==='Authorised'?'#287848':c.status==='Suspended'?'#C0A030':'#C00828'}" fill-opacity=".10" stroke="${c.status==='Authorised'?'#287848':c.status==='Suspended'?'#C0A030':'#C00828'}" stroke-dasharray="3 2" stroke-width="1"/>`}).join('');
+  if(LY.cps)extra+=Object.entries(CPS).map(([n,[la,lo]])=>{const[x,y]=prj(la,lo);return`<path d="M${x} ${y-5}L${x+5} ${y}L${x} ${y+5}L${x-5} ${y}Z" fill="#386890" stroke="#fff"/><text x="${x+8}" y="${y+3}" font-size="8" fill="#2a5a86">${n}</text>`}).join('');
+  if(LY.sites)extra+=(d.sites||[]).map(s=>{const[x,y]=prj(s.lat,s.lon);const bad=s.cls.kind==='illegal';const done=s.status!=='OPEN';return`<g><title>${s.id} ${s.cls.label} ${s.ha} ha</title>${bad&&!done?`<circle class="ping" cx="${x}" cy="${y}" r="5" fill="none" stroke="#C00828" stroke-width="1.5"/>`:''}<path d="M${x} ${y-7}L${x+6.5} ${y+5}L${x-6.5} ${y+5}Z" fill="${done?'#999':bad?'#C00828':'#287848'}" stroke="#fff" stroke-width="1"/></g>`}).join('');
+  if(LY.veh)extra+=Object.values(d.lots).filter(l=>l.dispatch&&!l.arrived&&!l.used).map(l=>{const pos=l.lastCp?CPS[l.lastCp]:G.mineLL[l.mine];if(!pos)return'';const[x,y]=prj(pos[0],pos[1]);return`<g><title>${l.dispatch.vehicle} · ${l.lot} · ${l.grams} g</title><circle cx="${x+4}" cy="${y-4}" r="4.5" fill="#386890" stroke="#fff" stroke-width="1.5"/></g>`}).join('');
+  if(LY.icpt)extra+=(d.icpt||[]).map(i=>{const[x,y]=prj(i.lat,i.lon);return`<g><title>${i.id} ${i.vehicle} ${i.grams} g: ${i.reason}</title><path d="M${x-5} ${y-5}L${x+5} ${y+5}M${x+5} ${y-5}L${x-5} ${y+5}" stroke="${i.status==='OPEN'?'#C00828':'#999'}" stroke-width="3"/></g>`}).join('');
+  return`<svg viewBox="0 0 ${G.W} ${G.H}" style="width:100%;max-height:${opts.h||560}px">${reg}${extra}<polygon points="${rp}" fill="#287848" fill-opacity=".28" stroke="#287848" stroke-dasharray="4 3"/><text x="${prj(6.3,-2.5)[0]}" y="${prj(6.3,-2.5)[1]-70}" font-size="8" fill="#1d5c36">Protected forest reserve (illustrative)</text>${ms}${cs}</svg>`}
 function bar3d(b,small){return`<div class="bar3d"><div class="tp"></div><div class="fr">GOLDBOD · ACCRA<small>${b.grams} g · Au ${b.purity}</small><span class="sn">${b.bar}</span><span class="tag">NFC·UHF<br>SECURE TAG</span></div></div>`}
 function feedHTML(d,n=8){return d.ev.slice(-n).reverse().map(e=>`<div><span class="pill info">${e.type}</span> <b>${e.payload.lot||e.payload.bar||''}</b> <small>${e.actor} · block ${e.height} · <span class="hash">${e.txhash.slice(0,10)}</span></small></div>`).join('')}
 
@@ -89,11 +127,11 @@ V.ops=async d=>{
   <div class="grid g12" style="margin-top:14px"><div class="card"><h2>Mines and protected areas</h2>${mapSVG(d)}<div class="tiny" style="color:#777">Gold dots: mines with recorded purchases. Red: open alert. Green area: invented reserve boundary for the demo.</div></div>
   <div class="card"><h2>Latest ledger events</h2><div class="feed">${feedHTML(d,12)}</div></div></div>`};
 V.agent=async d=>{
-  const mines=Object.keys(G.mineLL);
+  const mines=Object.keys(CONC);
   return`<h1>Buyer agent app</h1><p class="sub">A licensed buyer records a purchase at the mine gate. The record is signed by the agent's key and added to the chain.</p>
   <div class="grid g2"><div class="phone"><div class="top"><small>Agent AGT-0417</small><br><b>New purchase</b></div><div class="body">
   <label>Miner (registered)</label><select id="f_miner">${MINERS.map(m=>`<option>${m}</option>`).join('')}</select>
-  <label>Mine site</label><select id="f_mine">${mines.map(m=>`<option value="${m}">${m}${CONC[m].status!=='Authorised'?' ('+CONC[m].status.toLowerCase()+' concession)':''}</option>`).join('')}</select><div id="f_conc"></div>
+  <label>Mine site</label><select id="f_mine">${mines.map(m=>`<option value="${m}">${m}${CONC[m].status!=='Authorised'?' ('+CONC[m].status.toLowerCase()+' concession)':''}</option>`).join('')}<option value="__unreg">Unregistered site (licence not in registry)</option></select><div id="f_conc"></div>
   <label>Weight (g)</label><input id="f_g" type="number" value="80" min="1">
   <label>Purity (XRF %)</label><input id="f_p" type="number" value="92.5" step=".1">
   <label>Price per gram (GH₵)</label><input id="f_pr" type="number" value="1050">
@@ -185,51 +223,131 @@ V.mb=async d=>{
   <tr><td>of which vaulted</td><td class="r">${fmt(vaulted)}</td></tr><tr><td>of which sealed for export</td><td class="r">${fmt(sealed)}</td></tr><tr><td>of which customs cleared and exported</td><td class="r">${fmt(exported)}</td></tr></table></div>
   <div class="card"><h2>Automatic checks</h2>${chk(c1,'Purchases = quarantine + stock + refinery input','Nothing appears or disappears between purchase and refinery')}${chk(c2,'Every bar within 96.0–99.5% yield','Heavier bars suggest untraced gold; lighter bars suggest diversion')}${chk(c3,'No bar leaves without being vaulted','Vault-in event exists for every sealed or exported bar')}${chk(c4,'Exported ≤ sealed ≤ vaulted','Customs cannot clear more than GoldBod sealed')}${chk(c5,'Each lot used once, no quarantined lot in a bar','No double counting and no gold from flagged sources')}</div></div>
   <div class="card" style="margin-top:14px"><h2>Bar by bar</h2><table><tr><th>Bar</th><th>Lots</th><th class="r">Input g</th><th class="r">Output g</th><th class="r">Loss</th><th>Result</th></tr>${bars.map(b=>`<tr><td><b>${b.bar}</b></td><td>${b.lots.length}</td><td class="r">${b.mb.input}</td><td class="r">${b.mb.output}</td><td class="r">${b.mb.lossPct}%</td><td>${b.mb.ok?'<span class="pill ok">PASS</span>'+(b.mb.cleared?' <small>released after investigation</small>':''):'<span class="pill bad">FAIL</span> <small>'+b.mb.note+'</small>'}</td></tr>`).join('')||'<tr><td colspan="6">No bars yet</td></tr>'}</table></div>`};
+
+const STEPS=['Mine gate','In transit','At refinery','Bar tagged','In vault','Export sealed','Exported'];
+function stageIdx(l,d){if(l.flag)return -1;if(l.used){const b=d.bars[l.bar];return b?({REGISTERED:3,VAULT_IN:4,EXPORT_SEALED:5,EXPORT_CLEARED:6}[b.status]||3):3}if(l.arrived)return 2;if(l.dispatch)return 1;return 0}
+function stepBar(i){return`<div style="display:flex;gap:2px">${STEPS.map((s,k)=>`<div title="${s}" style="flex:1;height:8px;border-radius:2px;background:${i<0?'#C00828':k<=i?(k===i?'#C0A030':'#287848'):'#e3dfdb'}"></div>`).join('')}</div>`}
+const hhmm=t=>new Date(t).toLocaleTimeString('en-GB');
+function trackBody(d){
+  const f=tab.tf||'all';const lots=Object.values(d.lots).slice().reverse();
+  const rows=lots.filter(l=>{const i=stageIdx(l,d);return f==='all'||(f==='motion'&&i>=0&&i<6)||(f==='flag'&&i<0)}).slice(0,40);
+  const c=CONC_OF=>CONC_OF;
+  return`<div class="card" style="overflow-x:auto"><table><tr><th>Lot</th><th>Origin and concession</th><th class="r">g</th><th style="min-width:190px">Chain-of-custody progress</th><th>Stage</th><th>Vehicle and waybill</th><th>Last checkpoint</th></tr>
+  ${rows.map(l=>{const i=stageIdx(l,d);const cn=Object.values(CONC).find(x=>x.id===l.conc);const st=i<0?'QUARANTINED':STEPS[i];
+   return`<tr><td><b>${l.lot}</b><br><small>${l.bar||''}</small></td><td>${l.mine}<br><small>${l.conc||'-'} ${cn&&cn.status!=='Authorised'?'<span class="pill bad">'+cn.status+'</span>':''}</small></td><td>${l.grams}</td><td>${stepBar(i)}</td><td><span class="pill ${i<0?'bad':i>=3?'ok':i>=1?'info':'warn'}">${st}</span>${l.flag?'<br><small style="color:#a00620">'+(l.reason||'')+'</small>':''}</td><td>${l.dispatch?l.dispatch.vehicle+'<br><small>'+l.dispatch.waybill+'</small>':'<small>not dispatched</small>'}</td><td>${l.lastCp?l.lastCp+'<br><small>'+hhmm(l.cpTs)+'</small>':l.arrived?'Accra refinery':'-'}</td></tr>`}).join('')||'<tr><td colspan="7">No lots in this view</td></tr>'}</table></div>`}
+V.track=async d=>{
+  const f=tab.tf||'all';
+  return`<h1>Chain of custody</h1><p class="sub">Every consignment of ASM gold from mine gate to GoldBod vault or export, with its vehicle, waybill and checkpoint scans. Gold stuck at a red step has been blocked from the chain.</p>
+  <div class="row" style="margin-bottom:12px"><div class="chips"><span class="live" id="liveflag"><i></i>LIVE</span> <button class="btn ${f==='all'?'':'dk'}" data-tf="all">All</button> <button class="btn ${f==='motion'?'':'dk'}" data-tf="motion">In motion</button> <button class="btn ${f==='flag'?'':'dk'}" data-tf="flag">Blocked / quarantined</button> <button class="btn dk" id="livetoggle">${liveOn?'Pause':'Resume'}</button></div></div>
+  <div class="grid g12"><div id="trackbody">${trackBody(d)}</div><div class="card"><h2>Vehicles and checkpoints</h2>${mapSVG(d,{layers:{veh:1,cps:1,icpt:1},h:520})}<div class="tiny" style="color:#777">Blue dots: vehicles carrying waybilled gold. Blue diamonds: checkpoints. Red crosses: intercepted untagged cargo.</div></div></div>`};
+V.intel=async d=>`<h1>Illegal activity map</h1><p class="sub">Galamsey sites found by satellite change detection, concessions that are illegal (unregistered, suspended or expired) and vehicles carrying gold without a valid waybill.</p><div id="intelbody">${intelBody(d)}</div>`;
+function intelBody(d){
+  const sites=d.sites.slice().reverse(),ic=d.icpt.slice().reverse();
+  const ill=d.sites.filter(s=>s.cls.kind==='illegal'&&s.status==='OPEN').length;
+  return`<div class="grid g4"><div class="card kpi"><div class="n">${ill}</div><div class="l">Open illegal sites</div></div><div class="card kpi" style="border-color:#C0A030"><div class="n">${fmt(d.sites.reduce((s,x)=>s+(x.cls.kind==='illegal'?x.ha:0),0))} ha</div><div class="l">Illegal area detected</div></div><div class="card kpi" style="border-color:#386890"><div class="n">${d.icpt.filter(i=>i.status==='OPEN').length}</div><div class="l">Open intercepted vehicles</div></div><div class="card kpi"><div class="n">${fmt(d.icpt.reduce((s,i)=>s+i.grams,0)/1000)} kg</div><div class="l">Untraced gold intercepted</div></div></div>
+  <div class="grid g12" style="margin-top:14px"><div class="card"><h2>Map</h2>${mapSVG(d,{layers:{conc:1,sites:1,cps:1,icpt:1},h:600})}<div class="tiny" style="color:#777">Red triangles: illegal sites. Green triangles: licensed sites. Dashed rings: concession areas (green authorised, gold suspended, red expired). Red crosses: intercepted vehicles.</div></div>
+  <div><div class="card"><h2>Galamsey and illegal concession detections</h2><table><tr><th>Site</th><th>Finding</th><th>Area</th><th>Status</th><th></th></tr>${sites.slice(0,10).map(s=>`<tr><td><b>${s.id}</b><br><small>${s.near}<br>${s.lat}, ${s.lon}</small></td><td><span class="pill ${s.cls.kind==='illegal'?'bad':'ok'}">${s.cls.label}</span>${s.cls.conc?'<br><small>'+s.cls.conc.id+'</small>':''}<br><small>NDVI change ${s.ndvi}</small></td><td>${s.ha} ha</td><td><span class="pill ${s.status==='OPEN'?'warn':'ok'}">${s.status}</span></td><td>${s.status==='OPEN'&&s.cls.kind==='illegal'?`<button class="btn dk" data-site="${s.id}">Dispatch task force</button>`:''}</td></tr>`).join('')}</table></div>
+  <div class="card" style="margin-top:14px"><h2>Illegal transport of gold</h2><table><tr><th>Case</th><th>Vehicle</th><th>Where</th><th>Finding</th><th></th></tr>${ic.slice(0,8).map(i=>`<tr><td><b>${i.id}</b><br><small>${hhmm(i.ts)}</small></td><td>${i.vehicle}<br><small>${i.grams} g est.</small></td><td>${i.cp}</td><td><span class="pill bad">${i.reason}</span></td><td>${i.status==='OPEN'?`<button class="btn dk" data-ic="${i.id}">Seize and refer</button>`:'<span class="pill ok">'+i.status+'</span>'}</td></tr>`).join('')}</table>
+  <div style="margin-top:10px"><button class="btn" id="icsim">Simulate roadside check of an untagged vehicle</button></div></div></div></div>`}
+
+// ----- dashboard charts
+function lineSVG(vals,c){const w=440,h=180,n=vals.length,mx=Math.max(...vals,1);const px=i=>34+i*(w-48)/Math.max(n-1,1),py=v=>h-26-v/mx*(h-46);
+  const grid=[0,.5,1].map(f=>`<line x1="34" x2="${w-14}" y1="${py(mx*f)}" y2="${py(mx*f)}" stroke="#eee"/><text x="30" y="${py(mx*f)+3}" font-size="9" text-anchor="end" fill="#888">${fmt(mx*f)}</text>`).join('');
+  const pts=vals.map((v,i)=>px(i)+','+py(v)).join(' ');
+  return`<svg viewBox="0 0 ${w} ${h}" style="width:100%">${grid}<polygon points="34,${py(0)} ${pts} ${px(n-1)},${py(0)}" fill="${c}" fill-opacity=".12"/><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2.5"/><circle cx="${px(n-1)}" cy="${py(vals[n-1]||0)}" r="4" fill="${c}"/><text x="${px(n-1)}" y="${py(vals[n-1]||0)-8}" font-size="10" text-anchor="end" font-weight="700">${fmt(vals[n-1]||0)}</text><text x="34" y="${h-6}" font-size="9" fill="#888">first transaction</text><text x="${w-14}" y="${h-6}" font-size="9" text-anchor="end" fill="#888">latest</text></svg>`}
+function hbars(items,unit='',lw=104){const mx=Math.max(...items.map(i=>i[1]),1),bw=440-lw-60;return`<svg viewBox="0 0 440 ${items.length*24+6}" style="width:100%">${items.map(([t,v,c],i)=>`<text x="${lw-6}" y="${i*24+16}" font-size="11" text-anchor="end">${t}</text><rect x="${lw}" y="${i*24+5}" width="${Math.max(v/mx*bw,v>0?3:0)}" height="15" rx="3" fill="${c||'#C0A030'}"/><text x="${lw+6+v/mx*bw}" y="${i*24+17}" font-size="11" font-weight="700">${fmt(v)}${unit}</text>`).join('')}</svg>`}
+function donut(items){const tot=items.reduce((s,i)=>s+i[1],0)||1;let off=0;const R=52,C=2*Math.PI*R;
+  const arcs=items.map(([t,v,c])=>{const len=v/tot*C;const el=`<circle r="${R}" cx="70" cy="70" fill="none" stroke="${c}" stroke-width="22" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`;off+=len;return el}).join('');
+  return`<div style="display:flex;align-items:center;gap:14px"><svg viewBox="0 0 140 140" style="width:140px;flex-shrink:0">${arcs}<text x="70" y="68" text-anchor="middle" font-size="20" font-weight="800">${tot}</text><text x="70" y="84" text-anchor="middle" font-size="9" fill="#888">lots</text></svg><div style="font-size:12px">${items.map(([t,v,c])=>`<div><span style="display:inline-block;width:10px;height:10px;background:${c};border-radius:2px;margin-right:6px"></span>${t}: <b>${v}</b></div>`).join('')}</div></div>`}
+function dashBody(d){
+  const lots=Object.values(d.lots),bars=Object.values(d.bars);
+  const g=lots.reduce((s,l)=>s+l.grams,0),val=lots.reduce((s,l)=>s+l.price,0);
+  let cum=0;const cumv=lots.map(l=>cum+=l.grams);
+  const byMine={};lots.forEach(l=>byMine[l.mine]=(byMine[l.mine]||0)+l.grams);
+  const top=Object.entries(byMine).sort((x,y)=>y[1]-x[1]).slice(0,8).map(([m,v])=>[m,v,(CONC[m]&&CONC[m].status!=='Authorised')||m==='Unregistered site'?'#C00828':'#C0A030']);
+  const st=[0,0,0,0];lots.forEach(l=>{const i=stageIdx(l,d);if(i<0)st[3]++;else if(i<2)st[0]++;else if(i<3)st[1]++;else st[2]++});
+  const resN=lots.filter(l=>l.flag&&/reserve/i.test(l.reason||'')).length,conN=lots.filter(l=>l.flag&&/oncession|licen/i.test(l.reason||'')).length;
+  const ill=d.sites.filter(s=>s.cls.kind==='illegal');
+  const al=[['Gold bought in forest reserve',resN,'#C00828'],['Illegal / suspended concession',conN,'#C0A030'],['Illegal sites (satellite)',ill.length,'#C00828'],['Illegal transport stops',d.icpt.length,'#386890'],['Mass balance failures',bars.filter(b=>!b.mb.ok).length,'#7a6010']];
+  const pass=bars.length?Math.round(bars.filter(b=>b.mb.ok).length/bars.length*100):100;
+  const exp=bars.filter(b=>b.status==='EXPORT_CLEARED').reduce((s,b)=>s+b.grams,0);
+  const kp=[[fmt(g)+' g','Gold traced',''],['GH₵ '+fmt(val/1000)+'k','Purchase value',''],['GH₵ '+fmt(val*.04/1000)+'k','Government take at 4% (illustrative)','#287848'],[fmt(exp)+' g','Exported with full chain','#287848'],[ill.filter(s=>s.status==='OPEN').length,'Open illegal sites','#C00828'],[pass+'%','Bars passing mass balance',pass<100?'#C00828':'#287848']];
+  return`<div class="grid" style="grid-template-columns:repeat(6,1fr)">${kp.map(([n,l,c])=>`<div class="card kpi" ${c?`style="border-color:${c}"`:''}><div class="n" style="font-size:22px">${n}</div><div class="l">${l}</div></div>`).join('')}</div>
+  <div class="grid g3" style="margin-top:14px"><div class="card"><h2>Cumulative gold traced (g)</h2>${lineSVG(cumv.length?cumv:[0],'#C00828')}</div><div class="card"><h2>Gold by mine (g)</h2>${hbars(top)}<div class="tiny" style="color:#777">Red: unregistered, suspended or expired concession</div></div><div class="card"><h2>Lots by status</h2>${donut([['At mine or in transit',st[0],'#386890'],['At refinery',st[1],'#C0A030'],['Tagged, vaulted or exported',st[2],'#287848'],['Blocked',st[3],'#C00828']])}</div></div>
+  <div class="grid g3" style="margin-top:14px"><div class="card"><h2>Alerts by type</h2>${hbars(al,'',190)}</div><div class="card"><h2>Illegal activity map</h2>${mapSVG(d,{layers:{sites:1,icpt:1,conc:1},h:300})}</div><div class="card"><h2>Latest alerts</h2><div class="feed">${[...d.sites.filter(s=>s.cls.kind==='illegal').map(s=>({t:s.ts,h:`<span class="pill bad">GALAMSEY</span> ${s.id} · ${s.cls.label} · ${s.ha} ha`})),...d.icpt.map(i=>({t:i.ts,h:`<span class="pill info">TRANSPORT</span> ${i.vehicle} · ${i.grams} g · ${i.reason}`})),...d.alerts.map(x=>({t:x.ts,h:`<span class="pill warn">PURCHASE</span> ${x.lot} · ${x.reason||'Protected area'}`}))].sort((x,y)=>y.t-x.t).slice(0,8).map(x=>`<div>${x.h}<br><small>${hhmm(x.t)}</small></div>`).join('')}</div></div></div>`}
+V.dash=async d=>`<div class="row" style="margin-bottom:10px"><div><h1 style="margin:0">Live dashboard</h1><p class="sub" style="margin:0">National picture, refreshed as transactions reach the chain.</p></div><div style="flex:0 0 auto;text-align:right"><span class="live" id="liveflag"><i></i>LIVE</span> <button class="btn dk" id="livetoggle" style="margin-left:10px">${liveOn?'Pause':'Resume'}</button></div></div><div id="dashbody">${dashBody(d)}</div>`;
 V.live=async d=>`<div class="row" style="margin-bottom:6px"><div><h1 style="margin:0">Live tracker</h1><p class="sub" style="margin:0">Gold moving from mine to export, updated as each transaction is added to the chain.</p></div><div style="flex:0 0 auto;text-align:right"><span class="live" id="liveflag"><i></i>LIVE</span> <button class="btn dk" id="livetoggle" style="margin-left:10px">${liveOn?'Pause':'Resume'}</button></div></div><div id="livebody">${liveBody(d)}</div>`;
 function liveBody(d){
   const lots=Object.values(d.lots),bars=Object.values(d.bars);
   const g=(a,f)=>fmt(a.filter(f).reduce((s,x)=>s+x.grams,0));
   const st=[['At mine gate',g(lots,l=>!l.flag&&!l.used),'bought, awaiting refinery'],['In refinery',g(bars,b=>b.status==='REGISTERED'),'bars tagged'],['In vault',g(bars,b=>b.status==='VAULT_IN'),'GoldBod vault'],['Export sealed',g(bars,b=>b.status==='EXPORT_SEALED'),'awaiting customs'],['Exported',g(bars,b=>b.status==='EXPORT_CLEARED'),'customs cleared'],['Quarantined',g(lots,l=>l.flag),'flagged lots']];
   const last=d.ev[d.ev.length-1];const lm=lastMine&&G.mines[lastMine];
-  let map=mapSVG(d);if(lm)map=map.replace('</svg>',`<circle class="ping" cx="${lm[0]}" cy="${lm[1]}" r="8" fill="none" stroke="#C00828" stroke-width="2"/></svg>`);
+  let map=mapSVG(d,{layers:{veh:1,cps:1,sites:1,icpt:1}});if(lm)map=map.replace('</svg>',`<circle class="ping" cx="${lm[0]}" cy="${lm[1]}" r="8" fill="none" stroke="#C00828" stroke-width="2"/></svg>`);
   return`<div class="pipe">${st.map(([t,n,s],i)=>`<div class="stage ${last&&((i===0&&last.type==='PURCHASE')||(i===1&&last.type==='BAR_REGISTERED')||(i===2&&last.type==='VAULT_IN')||(i===3&&last.type==='EXPORT_SEALED')||(i===4&&last.type==='EXPORT_CLEARED'))?'hot':''}" ${i===5?'style="border-color:#C00828"':''}><div class="n">${n} g</div><div class="l"><b>${t}</b><br>${s}</div></div>`).join('')}</div>
   <div class="grid g12"><div class="card"><h2>Map</h2>${map}</div><div class="card"><h2>Event stream</h2><div class="feed">${d.ev.slice(-14).reverse().map(e=>`<div><span class="pill ${e.type==='PURCHASE'&&e.payload.flag?'bad':'info'}">${e.type}${e.type==='PURCHASE'&&e.payload.flag?' · FLAGGED':''}</span> <b>${e.payload.lot||e.payload.bar||''}</b> ${e.payload.grams?e.payload.grams+' g':''}${e.payload.mine?' · '+e.payload.mine:''}<br><small>${new Date(e.ts).toLocaleTimeString('en-GB')} · ${e.actor} · block ${e.height} · <span class="hash">${e.txhash.slice(0,10)}</span></small></div>`).join('')}</div></div></div>`}
+async function addIntercept(){
+  const cps=Object.keys(CPS).filter(c=>c!=='Accra refinery'),cp=cps[Math.floor(Math.random()*cps.length)],n=derive().icpt.length+1;
+  const rs=['No waybill on chain','Waybill signature invalid','Gold without tagged lot QR','Waybill weight does not match scale'];
+  await L.submit('TRANSPORT_INTERCEPT',{id:'IC-'+String(n).padStart(3,'0'),vehicle:plate(),cp,grams:Math.round(150+Math.random()*750),reason:rs[Math.floor(Math.random()*rs.length)],lat:CPS[cp][0],lon:CPS[cp][1]},'TF-01');
+}
 async function simStep(){
-  if(simBusy||view!=='live'||!liveOn)return;simBusy=true;
+  if(simBusy||!['live','dash','track','intel'].includes(view)||!liveOn)return;simBusy=true;
   try{
     const d=derive(),bars=Object.values(d.bars),next={REGISTERED:'VAULT_IN',VAULT_IN:'EXPORT_SEALED',EXPORT_SEALED:'EXPORT_CLEARED'};
-    const adv=bars.find(b=>b.mb.ok&&next[b.status]);const avail=Object.values(d.lots).filter(l=>!l.used&&!l.flag);const r=Math.random();
-    if(avail.length>=3&&r<.3){await mintBar(avail.slice(0,3).map(l=>l.lot),'REF-02')}
-    else if(adv&&r<.65){const t=next[adv.status];await L.submit(t,{bar:adv.bar},t==='EXPORT_CLEARED'?'CUS-01':'GB-OPS')}
+    const adv=bars.find(b=>b.mb.ok&&next[b.status]);
+    const avail=Object.values(d.lots).filter(l=>!l.used&&!l.flag&&l.arrived);
+    const toDispatch=Object.values(d.lots).find(l=>!l.flag&&!l.dispatch);
+    const moving=Object.values(d.lots).find(l=>l.dispatch&&!l.arrived&&!l.flag);
+    const r=Math.random();
+    if(avail.length>=3&&r<.2){await mintBar(avail.slice(0,3).map(l=>l.lot),'REF-02')}
+    else if(adv&&r<.38){const t=next[adv.status];await L.submit(t,{bar:adv.bar},t==='EXPORT_CLEARED'?'CUS-01':'GB-OPS')}
+    else if(moving&&r<.66){const rt=moving.dispatch.route,k=moving.cp||0;
+      if(k<rt.length-1){await L.submit('CHECKPOINT',{lot:moving.lot,cp:rt[k],idx:k,ok:true},'TF-01')}else{await L.submit('ARRIVE',{lot:moving.lot,at:'Accra refinery'},'REF-02')}}
+    else if(toDispatch&&r<.8){await L.submit('DISPATCH',{lot:toDispatch.lot,vehicle:plate(),waybill:'WB-'+(7000+Math.floor(Math.random()*2999)),route:routeFor(toDispatch.mine),from:toDispatch.mine,to:'Accra refinery'},'TRK-01')}
+    else if(r<.86){await addIntercept()}
+    else if(r<.9){siteN=Math.max(siteN,d.sites.length)+1;const pool=[[6.0,-2.2],[5.5,-2.4],[7.0,-2.0],[6.4,-1.1],[10.2,-2.8],[5.2,-1.3],[6.6,-2.45],[9.5,-1.0]];const[b0,b1]=pool[Math.floor(Math.random()*pool.length)];
+      await L.submit('SITE_DETECTED',{id:'GS-'+String(siteN).padStart(3,'0'),lat:+(b0+(Math.random()-.5)*.2).toFixed(3),lon:+(b1+(Math.random()-.5)*.2).toFixed(3),ha:Math.round(5+Math.random()*40),near:'River or farmland edge',ndvi:+(-(0.15+Math.random()*.25)).toFixed(2)},'SAT-01')}
     else{
-      const bad=Math.random()<.12;const pool=bad?Object.keys(CONC).filter(m=>CONC[m].status!=='Authorised'):CMINES();
+      const bad=Math.random()<.14;const pool=bad?Object.keys(CONC).filter(m=>CONC[m].status!=='Authorised'):CMINES();
       const m=pool[Math.floor(Math.random()*pool.length)],[la,lo]=G.mineLL[m],cc=CONC[m],gr=Math.round(30+Math.random()*170),n=Object.keys(d.lots).length;
       const reasons=cc.status!=='Authorised'?['Concession '+cc.id+' is '+cc.status.toLowerCase()]:[];
       await L.submit('PURCHASE',{lot:'LOT-'+(1000+n),miner:MINERS[n%MINERS.length],mine:m,grams:gr,purity:+(88+Math.random()*7).toFixed(1),lat:+(la+(Math.random()-.5)*.03).toFixed(4),lon:+(lo+(Math.random()-.5)*.03).toFixed(4),price:Math.round(gr*(1040+Math.random()*30)),flag:reasons.length>0,reason:reasons.join('; '),conc:cc.id},n%2?'AGT-0231':'AGT-0417');lastMine=m;
     }
     backup=JSON.stringify(L.blocks);
-    if(view==='live'){const lb=document.querySelector('#livebody');if(lb)lb.innerHTML=liveBody(derive());chainStat()}
+    refreshLive();
   }finally{simBusy=false}
 }
-function simCtl(){if(simT){clearInterval(simT);simT=null}if(view==='live'&&liveOn)simT=setInterval(simStep,3200)}
+function refreshLive(){const d=derive();const q=s=>document.querySelector(s);
+  if(view==='live'&&q('#livebody'))q('#livebody').innerHTML=liveBody(d);
+  if(view==='dash'&&q('#dashbody'))q('#dashbody').innerHTML=dashBody(d);
+  if(view==='track'&&q('#trackbody'))q('#trackbody').innerHTML=trackBody(d);
+  if(view==='intel'&&q('#intelbody')){q('#intelbody').innerHTML=intelBody(d);bindIntel()}
+  chainStat()}
+function simCtl(){if(simT){clearInterval(simT);simT=null}if(['live','dash','track','intel'].includes(view)&&liveOn)simT=setInterval(simStep,3000)}
 
 // ---------- events
+
+function bindIntel(){const q=s=>document.querySelector(s);
+  document.querySelectorAll('[data-site]').forEach(b=>b.onclick=async()=>{await L.submit('SITE_ACTION',{id:b.dataset.site,action:'TASK_FORCE_DISPATCHED'},'GB-OPS');backup=JSON.stringify(L.blocks);refreshLive()});
+  document.querySelectorAll('[data-ic]').forEach(b=>b.onclick=async()=>{await L.submit('INTERCEPT_ACTION',{id:b.dataset.ic,action:'SEIZED'},'TF-01');backup=JSON.stringify(L.blocks);refreshLive()});
+  if(q('#icsim'))q('#icsim').onclick=async()=>{await addIntercept();backup=JSON.stringify(L.blocks);refreshLive()}}
 async function bind(){
   const q=s=>document.querySelector(s);
   if(q('#f_go'))q('#f_go').onclick=async()=>{
-    const m=q('#f_mine').value;let[la,lo]=G.mineLL[m];const geo=q('#f_geo').checked;
+    const m=q('#f_mine').value;let[la,lo]=m==='__unreg'?[6.05,-2.05]:G.mineLL[m];const geo=q('#f_geo').checked;
     if(geo){la=6.47;lo=-2.34}
     la=+(la+(Math.random()-.5)*.01).toFixed(4);lo=+(lo+(Math.random()-.5)*.01).toFixed(4);
-    const inRes=inPoly(la,lo,RESERVE);const cc=CONC[m];const reasons=[];if(inRes)reasons.push('GPS inside protected forest reserve');if(cc.status!=='Authorised')reasons.push('Concession '+cc.id+' is '+cc.status.toLowerCase());const flag=reasons.length>0;const g=+q('#f_g').value,pu=+q('#f_p').value,pr=+q('#f_pr').value;
+    const inRes=inPoly(la,lo,RESERVE);const cc=getC(m);const reasons=[];if(inRes)reasons.push('GPS inside protected forest reserve');if(m==='__unreg')reasons.push('Licence number not found in registry: illegal concession');else if(cc.status!=='Authorised')reasons.push('Concession '+cc.id+' is '+cc.status.toLowerCase());const flag=reasons.length>0;const g=+q('#f_g').value,pu=+q('#f_p').value,pr=+q('#f_pr').value;
     const lot='LOT-'+(1000+Object.keys(derive().lots).length);
     q('#f_go').disabled=true;
-    const b=await L.submit('PURCHASE',{lot,miner:q('#f_miner').value,mine:m,grams:g,purity:pu,lat:la,lon:lo,price:Math.round(g*pr),flag,reason:reasons.join('; '),conc:cc.id},'AGT-0417');
+    const b=await L.submit('PURCHASE',{lot,miner:q('#f_miner').value,mine:m==='__unreg'?'Unregistered site':m,grams:g,purity:pu,lat:la,lon:lo,price:Math.round(g*pr),flag,reason:reasons.join('; '),conc:cc.id},'AGT-0417');
     backup=JSON.stringify(L.blocks);
     q('#f_res').innerHTML=`<div class="res ${flag?'bad':'ok'}"><b>${flag?'RECORDED AND FLAGGED':'RECORDED'}</b> ${lot}<br>GPS ${la}, ${lo}${flag?'<br>'+reasons.join('<br>')+'<br>Lot quarantined: it cannot enter a bar. Alert sent to command centre.':'<br>Concession '+cc.id+' authorised'}<br>Block ${b.height}<br><span class="hash">${b.hash.slice(0,24)}…</span></div>`;
     chainStat();q('#f_go').disabled=false;setTimeout(render,1800);};
 
+  bindIntel();document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tab.tf=b.dataset.tf;render()});
   if(q('#livetoggle'))q('#livetoggle').onclick=()=>{liveOn=!liveOn;q('#livetoggle').textContent=liveOn?'Pause':'Resume';q('#liveflag').style.opacity=liveOn?1:.35;simCtl()};
-  if(q('#f_mine')){const sc=()=>{const c=CONC[q('#f_mine').value];q('#f_conc').innerHTML=`<div class="res ${c.status==='Authorised'?'ok':'bad'}" style="margin-top:8px"><b>${c.id}</b> ${c.name}<br>${c.holder}<br>${c.type} · expires ${c.expiry}<br><span class="pill ${c.status==='Authorised'?'ok':c.status==='Suspended'?'warn':'bad'}">${c.status}</span></div>`};q('#f_mine').onchange=sc;sc()}
+  if(q('#f_mine')){const sc=()=>{const c=getC(q('#f_mine').value);q('#f_conc').innerHTML=`<div class="res ${c.status==='Authorised'?'ok':'bad'}" style="margin-top:8px"><b>${c.id}</b> ${c.name}<br>${c.holder}<br>${c.type}${c.expiry!=='-'?' · expires '+c.expiry:''}<br><span class="pill ${c.status==='Authorised'?'ok':c.status==='Suspended'?'warn':'bad'}">${c.status}</span></div>`};q('#f_mine').onchange=sc;sc()}
   if(q('#m_out')){const upd=()=>{const d=derive();const ids=[...document.querySelectorAll('.lotsel:checked')].map(x=>x.value);const inp=ids.reduce((s,i)=>s+d.lots[i].grams,0);
       const out=+q('#m_out').value;if(!ids.length){q('#m_prev').innerHTML='<small style="color:#777">Select lots to see the mass balance check.</small>';return}
       const m=mbCalc(inp,out);q('#m_prev').innerHTML=`<div class="res ${m.ok?'ok':'bad'}"><b>${m.ok?'MASS BALANCE PASS':'MASS BALANCE FAIL'}</b><br>Input ${m.input} g · refined ${m.output} g · loss ${m.lossPct}%<br><small>${m.note}. Allowed refined weight: ${(inp*MBMIN).toFixed(1)} to ${(inp*MBMAX).toFixed(1)} g</small></div>`};

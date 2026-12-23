@@ -54,3 +54,5 @@ canvas{max-width:100%;border-radius:8px}
 .mb td.r,.mb th.r{text-align:right}.mbtotal td{font-weight:800;border-top:2px solid var(--bk)}
 .flow{display:flex;height:34px;border-radius:6px;overflow:hidden;margin:8px 0}.flow div{color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
 .ping{animation:ping 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}@keyframes ping{0%{transform:scale(1);opacity:.9}100%{transform:scale(3.2);opacity:0}}
+#side{overflow-y:auto}.r{text-align:right}
+td .btn{padding:6px 9px;font-size:12px;border-radius:6px}
