@@ -35,9 +35,18 @@ function classify(la,lo){
   const c=CONC[best.m];if(c.status!=='Authorised')return{kind:'illegal',label:'Illegal · concession '+c.status.toLowerCase(),conc:c};
   return{kind:'licensed',label:'Licensed site (monitor)',conc:c};
 }
+// ---- satellite scene (Ankobra basin, illustrative): 640x420 px, 25 m per pixel
+const SC={w:640,h:420,m:25,lic:[[110,120],[300,95],[335,230],[262,335],[120,300]],river:[[0,300],[120,268],[230,300],[330,252],[440,272],[540,212],[640,232]]};
+const sc2ll=(px,py)=>[+(5.4825-py/420*0.105).toFixed(4),+(-2.2125+px/640*0.145).toFixed(4)];
+function inLic(px,py){return inPoly(py,px,SC.lic.map(([x,y])=>[y,x]))}
+function dSeg(px,py,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((px-a[0])*dx+(py-a[1])*dy)/(dx*dx+dy*dy)));return Math.hypot(px-(a[0]+t*dx),py-(a[1]+t*dy))}
+function dPoly(px,py,P,closed){let m=1e9;for(let i=0;i<P.length-(closed?0:1);i++)m=Math.min(m,dSeg(px,py,P[i],P[(i+1)%P.length]));return m}
+function sceneClass(px,py){return inLic(px,py)?{kind:'licensed',label:'Licensed site (monitor)',conc:CONC.Prestea}:{kind:'illegal',label:'Illegal · outside licensed concession',conc:null}}
+const hashN=s=>{let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0};
+const rng=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
 const SITES0=[[6.45,-2.30,41,'Ankobra headwaters'],[6.10,-2.12,18,'Offin river bank'],[10.08,-2.63,12,'Nadowli plateau'],[5.57,-2.02,26,'Wassa river bank'],[7.15,-2.25,33,'Tano river bank'],[5.80,-1.42,15,'Pra river bank'],[9.90,-1.05,9,'Talensi outskirts'],[5.31,-1.98,7,'Tarkwa pit edge']];
 let L,backup=null,view='ops',tab={},liveOn=true,simT=null,simBusy=false,lastMine=null,siteN=0;
-const NAV=[['ops','National command centre'],['dash','Live dashboard'],['live','Live tracker'],['track','Chain of custody'],['intel','Illegal activity map'],['agent','Buyer agent app'],['conc','Authorised concessions'],['bar','Gold bar tagging'],['mb','Mass balance'],['verify','Verify a bar'],['trace','Lot passport'],['alerts','Galamsey alerts'],['rev','Revenue model'],['chain','Blockchain explorer']];
+const NAV=[['ops','National command centre'],['dash','Live dashboard'],['live','Live tracker'],['track','Chain of custody'],['intel','Illegal activity map'],['sat','Satellite monitor'],['agent','Buyer agent app'],['conc','Authorised concessions'],['bar','Gold bar tagging'],['mb','Mass balance'],['verify','Verify a bar'],['trace','Lot passport'],['alerts','Galamsey alerts'],['rev','Revenue model'],['chain','Blockchain explorer']];
 
 function derive(){
   const ev=L.events(),lots={},bars={},alerts=[],exp=[],sites=[],icpt=[];
@@ -51,7 +60,7 @@ function derive(){
     if(e.type==='ARRIVE'&&lots[p.lot]){lots[p.lot].arrived=true;lots[p.lot].cp=99}
     if(e.type==='TRANSPORT_INTERCEPT')icpt.push({...p,ts:e.ts,h:e.height,status:'OPEN'});
     if(e.type==='INTERCEPT_ACTION'){const x=icpt.find(i=>i.id===p.id);if(x)x.status=p.action}
-    if(e.type==='SITE_DETECTED')sites.push({...p,cls:classify(p.lat,p.lon),ts:e.ts,h:e.height,status:'OPEN'});
+    if(e.type==='SITE_DETECTED')sites.push({...p,cls:p.scene?sceneClass(p.px,p.py):classify(p.lat,p.lon),ts:e.ts,h:e.height,status:'OPEN'});
     if(e.type==='SITE_ACTION'){const x=sites.find(i=>i.id===p.id);if(x)x.status=p.action}
     if(e.type==='ALERT_ACTION'){const a=alerts.find(x=>x.lot===p.lot);if(a)a.status=p.action}
   }
@@ -72,6 +81,7 @@ async function seed(){
      for(let k=0;k<stop;k++)await L.submit('CHECKPOINT',{lot:l.lot,cp:route[k],idx:k,ok:true},'TF-01',now+i*3600000+2400000+k*600000);
      if(i<5)await L.submit('ARRIVE',{lot:l.lot,at:'Accra refinery'},'REF-02',now+i*3600000+4000000)}
    for(const [la,lo,ha,nm] of SITES0){siteN++;await L.submit('SITE_DETECTED',{id:'GS-'+String(siteN).padStart(3,'0'),lat:la,lon:lo,ha,near:nm,ndvi:+(-(0.18+Math.random()*.2)).toFixed(2)},'SAT-01',now+5*86400000+siteN*3600000)}
+   for(const [px,py,ha] of [[420,160,3.1],[185,215,1.4],[505,300,6.2],[250,380,2.2]]){siteN++;const[la,lo]=sc2ll(px,py);await L.submit('SITE_DETECTED',{id:'GS-'+String(siteN).padStart(3,'0'),lat:la,lon:lo,ha,near:'Ankobra basin',ndvi:+(-(0.2+Math.random()*.15)).toFixed(2),scene:true,px,py},'SAT-01',now+5*86400000+siteN*3600000)}
    await L.submit('TRANSPORT_INTERCEPT',{id:'IC-001',vehicle:'GE 5523-26',cp:'Kumasi depot',grams:640,reason:'No waybill on chain',lat:CPS['Kumasi depot'][0],lon:CPS['Kumasi depot'][1]},'TF-01',now+5.2*86400000);
    await L.submit('TRANSPORT_INTERCEPT',{id:'IC-002',vehicle:'GN 8801-26',cp:'Nkawkaw checkpoint',grams:320,reason:'Waybill signature invalid',lat:CPS['Nkawkaw checkpoint'][0],lon:CPS['Nkawkaw checkpoint'][1]},'TF-01',now+5.6*86400000)}
   const d=derive();const ids=Object.keys(d.lots).slice(0,3);
@@ -276,6 +286,61 @@ function dashBody(d){
   <div class="grid g3" style="margin-top:14px"><div class="card"><h2>Cumulative gold traced (g)</h2>${lineSVG(cumv.length?cumv:[0],'#C00828')}</div><div class="card"><h2>Gold by mine (g)</h2>${hbars(top)}<div class="tiny" style="color:#777">Red: unregistered, suspended or expired concession</div></div><div class="card"><h2>Lots by status</h2>${donut([['At mine or in transit',st[0],'#386890'],['At refinery',st[1],'#C0A030'],['Tagged, vaulted or exported',st[2],'#287848'],['Blocked',st[3],'#C00828']])}</div></div>
   <div class="grid g3" style="margin-top:14px"><div class="card"><h2>Alerts by type</h2>${hbars(al,'',190)}</div><div class="card"><h2>Illegal activity map</h2>${mapSVG(d,{layers:{sites:1,icpt:1,conc:1},h:300})}</div><div class="card"><h2>Latest alerts</h2><div class="feed">${[...d.sites.filter(s=>s.cls.kind==='illegal').map(s=>({t:s.ts,h:`<span class="pill bad">GALAMSEY</span> ${s.id} · ${s.cls.label} · ${s.ha} ha`})),...d.icpt.map(i=>({t:i.ts,h:`<span class="pill info">TRANSPORT</span> ${i.vehicle} · ${i.grams} g · ${i.reason}`})),...d.alerts.map(x=>({t:x.ts,h:`<span class="pill warn">PURCHASE</span> ${x.lot} · ${x.reason||'Protected area'}`}))].sort((x,y)=>y.t-x.t).slice(0,8).map(x=>`<div>${x.h}<br><small>${hhmm(x.t)}</small></div>`).join('')}</div></div></div>`}
 V.dash=async d=>`<div class="row" style="margin-bottom:10px"><div><h1 style="margin:0">Live dashboard</h1><p class="sub" style="margin:0">National picture, refreshed as transactions reach the chain.</p></div><div style="flex:0 0 auto;text-align:right"><span class="live" id="liveflag"><i></i>LIVE</span> <button class="btn dk" id="livetoggle" style="margin-left:10px">${liveOn?'Pause':'Resume'}</button></div></div><div id="dashbody">${dashBody(d)}</div>`;
+
+let satD=null,satSel=null,satScan=0,satPass=14,satRAF=null,satBG=null;
+function riverDist(px,py){return dPoly(px,py,SC.river,false)*SC.m}
+function sceneSites(d){return d.sites.filter(s=>s.scene)}
+function satLevel(s){if(s.cls.kind==='licensed')return'Low';const rd=riverDist(s.px,s.py);return(s.ha>=5||rd<250)?'High':'Medium'}
+function satText(s){const lic=dPoly(s.px,s.py,SC.lic,true)*SC.m,rd=riverDist(s.px,s.py);return s.cls.kind==='licensed'?`${s.id}: ${s.ha} ha of disturbance inside licence ${CONC.Prestea.id}. Within the permitted area; held for periodic audit.`:`${s.id}: ${s.ha} ha of new disturbance outside any licence, ${Math.round(lic/10)*10} m from the nearest licensed concession and ${Math.round(rd/10)*10} m from the river.`}
+function satSide(d){
+  const ss=sceneSites(d).slice().reverse();const open=ss.filter(s=>s.cls.kind==='illegal'&&s.status==='OPEN').length,closed=ss.filter(s=>s.status!=='OPEN').length,held=ss.filter(s=>s.cls.kind==='licensed'&&s.status==='OPEN').length;
+  const sel=ss.find(s=>s.id===satSel)||ss.find(s=>s.cls.kind==='illegal'&&s.status==='OPEN')||ss[0];satSel=sel?sel.id:null;
+  return`<div class="grid g3" style="margin-bottom:12px"><div class="card kpi"><div class="n">${open}</div><div class="l">Open alerts</div></div><div class="card kpi" style="border-color:#287848"><div class="n">${closed}</div><div class="l">Closed this scan cycle</div></div><div class="card kpi" style="border-color:#C0A030"><div class="n">${held}</div><div class="l">Held for audit</div></div></div>
+  <div class="card" style="padding:0;overflow:hidden"><table><tr><th>Level</th><th>Alert</th><th>Region</th><th>Action</th></tr>${ss.slice(0,7).map(s=>{const lv=satLevel(s);return`<tr data-sel="${s.id}" style="cursor:pointer;${s.id===satSel?'background:#fdeaee':''}"><td><span class="pill ${lv==='High'?'bad':lv==='Medium'?'warn':'info'}">${lv}</span></td><td><b>${s.cls.kind==='illegal'?'New disturbance outside licence':'Disturbance inside licence'}</b><br><small style="color:#777">${s.id} · ${s.ha} ha</small></td><td>Western</td><td>${s.status==='OPEN'&&s.cls.kind==='illegal'?`<button class="btn dk" data-satact="${s.id}">Dispatch field team</button>`:s.status==='OPEN'?'<small>Audit scheduled</small>':'<span class="pill ok">Field team dispatched</span>'}</td></tr>`}).join('')}</table></div>
+  <div class="tiny" style="color:#a00620;margin-top:10px;font-size:12px">${sel?'<b>Alert '+sel.id+'.</b> '+satText(sel).replace(/^GS-\d+: /,''):''}</div>`}
+V.sat=async d=>{satD=d;return`<div class="row" style="margin-bottom:10px"><div><h1 style="margin:0">Satellite monitor</h1><p class="sub" style="margin:0">Weekly satellite images are compared with the licensed polygon. New disturbance outside it raises an alert with location, size and distance to the river.</p></div><div style="flex:0 0 auto;text-align:right"><span class="live" id="liveflag"><i></i>LIVE</span> <button class="btn dk" id="livetoggle" style="margin-left:10px">${liveOn?'Pause':'Resume'}</button></div></div>
+  <div class="grid g12"><div class="card"><div class="row" style="margin-bottom:8px"><h2 style="margin:0">Change detection, Ankobra basin</h2><div id="satmeta" style="text-align:right;font-size:11px;color:#777"></div></div><canvas id="satcv" width="640" height="420" style="width:100%;cursor:crosshair"></canvas><div class="tiny" style="color:#555;margin-top:6px;font-size:12px"><span style="display:inline-block;width:12px;height:12px;background:#a06a45;border-radius:2px;vertical-align:middle"></span> new disturbance &nbsp; <span style="display:inline-block;width:14px;border-top:2px dashed #888;vertical-align:middle"></span> licensed concession &nbsp; <span style="display:inline-block;width:12px;height:12px;border:2px solid #d22;vertical-align:middle"></span> open alert &nbsp; <span style="display:inline-block;width:14px;height:5px;background:#6b5a3c;vertical-align:middle"></span> river</div></div><div id="satside">${satSide(d)}</div></div>`};
+function satBuildBG(){
+  const c=document.createElement('canvas');c.width=SC.w;c.height=SC.h;const x=c.getContext('2d');const r=rng(7);
+  x.fillStyle='#2c6a2f';x.fillRect(0,0,SC.w,SC.h);
+  const pal=['#25592a','#2f7033','#37803a','#2a6230','#3f8a40','#1f4f26'];
+  for(let i=0;i<5200;i++){x.globalAlpha=.35+r()*.4;x.fillStyle=pal[Math.floor(r()*pal.length)];x.beginPath();x.arc(r()*SC.w,r()*SC.h,2+r()*8,0,7);x.fill()}
+  x.globalAlpha=1;x.lineCap='round';x.lineJoin='round';
+  const path=(w,col)=>{x.strokeStyle=col;x.lineWidth=w;x.beginPath();SC.river.forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b));x.stroke()};
+  path(14,'#5a4a30');path(9,'#7b6845');path(4,'#8f7d57');
+  // old farm clearings (static)
+  [[540,90,18],[90,370,14],[560,360,12]].forEach(([px,py,rr])=>{x.fillStyle='#6f8f3a';x.globalAlpha=.55;x.beginPath();x.arc(px,py,rr,0,7);x.fill()});x.globalAlpha=1;
+  return c}
+function satFrame(){
+  const cv=document.getElementById('satcv');if(!cv||view!=='sat'){satRAF=null;return}
+  const x=cv.getContext('2d'),d=satD;if(!satBG)satBG=satBuildBG();x.drawImage(satBG,0,0);
+  // licence polygon
+  x.setLineDash([7,5]);x.strokeStyle='#fff';x.lineWidth=2;x.beginPath();SC.lic.forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b));x.closePath();x.stroke();x.setLineDash([]);
+  x.fillStyle='rgba(255,255,255,.9)';x.font='bold 10px Arial';x.fillText('Licensed concession '+CONC.Prestea.id,SC.lic[0][0]+8,SC.lic[0][1]+16);
+  const t=Date.now()/1000;
+  if(d)sceneSites(d).forEach(s=>{
+    const r0=Math.max(9,Math.sqrt(s.ha/0.0625/Math.PI)*2.3),rr=r0*(1+Math.min(.25,(Date.now()-s.ts)/600000)),R=rng(hashN(s.id));
+    for(let k=0;k<7;k++){const a=R()*6.28,dd=R()*rr*.7,rad=rr*(.45+R()*.45);x.fillStyle=k%2?'#a8734a':'#8c5a3a';x.globalAlpha=.92;x.beginPath();x.arc(s.px+Math.cos(a)*dd,s.py+Math.sin(a)*dd,rad,0,7);x.fill()}
+    x.globalAlpha=1;
+    if(s.cls.kind==='illegal'&&s.status==='OPEN'){const p=(Math.sin(t*3)+1)/2;x.strokeStyle='rgba(220,30,40,'+(0.7+p*.3)+')';x.lineWidth=s.id===satSel?3.5:2;x.strokeRect(s.px-rr-6,s.py-rr-6,(rr+6)*2,(rr+6)*2);
+      if(s.id===satSel){x.font='bold 11px Arial';x.fillStyle='#fff';x.fillRect(s.px-rr-6,s.py-rr-24,64,15);x.fillStyle='#c00';x.fillText(s.id,s.px-rr-2,s.py-rr-12)}}
+    else if(s.status!=='OPEN'){x.strokeStyle='#ddd';x.lineWidth=2;x.setLineDash([3,3]);x.strokeRect(s.px-rr-6,s.py-rr-6,(rr+6)*2,(rr+6)*2);x.setLineDash([])}
+  });
+  // scan sweep
+  satScan=(satScan+3)%(SC.w+60);const g=x.createLinearGradient(satScan-50,0,satScan,0);g.addColorStop(0,'rgba(120,255,160,0)');g.addColorStop(1,'rgba(120,255,160,.28)');x.fillStyle=g;x.fillRect(satScan-50,0,50,SC.h);x.fillStyle='rgba(160,255,190,.75)';x.fillRect(satScan,0,2,SC.h);
+  const m=document.getElementById('satmeta');if(m)m.innerHTML='Satellite scan pass '+satPass+' · '+new Date().toLocaleTimeString('en-GB')+'<br>next scan in 5 days (simulated)';
+  satRAF=requestAnimationFrame(satFrame)}
+function satStart(d){satD=d;satBG=null;if(satRAF)cancelAnimationFrame(satRAF);satRAF=requestAnimationFrame(satFrame);
+  const cv=document.getElementById('satcv');if(cv)cv.onclick=e=>{const b=cv.getBoundingClientRect(),px=(e.clientX-b.left)/b.width*SC.w,py=(e.clientY-b.top)/b.height*SC.h;let best=null;sceneSites(satD).forEach(s=>{const dd=Math.hypot(s.px-px,s.py-py);if(dd<30&&(!best||dd<best.dd))best={dd,id:s.id}});if(best){satSel=best.id;refreshLive()}};
+  bindSat()}
+function bindSat(){document.querySelectorAll('[data-sel]').forEach(r=>r.onclick=e=>{if(e.target.closest('button'))return;satSel=r.dataset.sel;refreshLive()});
+  document.querySelectorAll('[data-satact]').forEach(b=>b.onclick=async()=>{await L.submit('SITE_ACTION',{id:b.dataset.satact,action:'FIELD_TEAM_DISPATCHED'},'GB-OPS');backup=JSON.stringify(L.blocks);refreshLive()})}
+async function addScenePatch(){
+  const d=derive(),n=Math.max(siteN,d.sites.length)+1;siteN=n;let px,py;const inside=Math.random()<.22;
+  for(let k=0;k<40;k++){px=40+Math.random()*560;py=30+Math.random()*360;if(inLic(px,py)===inside&&riverDist(px,py)>40)break}
+  const ha=+(0.8+Math.random()*7).toFixed(1),[la,lo]=sc2ll(px,py);satPass++;
+  await L.submit('SITE_DETECTED',{id:'GS-'+String(n).padStart(3,'0'),lat:la,lon:lo,ha,near:'Ankobra basin',ndvi:+(-(0.18+Math.random()*.2)).toFixed(2),scene:true,px:Math.round(px),py:Math.round(py)},'SAT-01');
+  satSel='GS-'+String(n).padStart(3,'0')}
 V.live=async d=>`<div class="row" style="margin-bottom:6px"><div><h1 style="margin:0">Live tracker</h1><p class="sub" style="margin:0">Gold moving from mine to export, updated as each transaction is added to the chain.</p></div><div style="flex:0 0 auto;text-align:right"><span class="live" id="liveflag"><i></i>LIVE</span> <button class="btn dk" id="livetoggle" style="margin-left:10px">${liveOn?'Pause':'Resume'}</button></div></div><div id="livebody">${liveBody(d)}</div>`;
 function liveBody(d){
   const lots=Object.values(d.lots),bars=Object.values(d.bars);
@@ -291,8 +356,9 @@ async function addIntercept(){
   await L.submit('TRANSPORT_INTERCEPT',{id:'IC-'+String(n).padStart(3,'0'),vehicle:plate(),cp,grams:Math.round(150+Math.random()*750),reason:rs[Math.floor(Math.random()*rs.length)],lat:CPS[cp][0],lon:CPS[cp][1]},'TF-01');
 }
 async function simStep(){
-  if(simBusy||!['live','dash','track','intel'].includes(view)||!liveOn)return;simBusy=true;
+  if(simBusy||!['live','dash','track','intel','sat'].includes(view)||!liveOn)return;simBusy=true;
   try{
+    if(view==='sat'&&Math.random()<.65){await addScenePatch();backup=JSON.stringify(L.blocks);refreshLive();return}
     const d=derive(),bars=Object.values(d.bars),next={REGISTERED:'VAULT_IN',VAULT_IN:'EXPORT_SEALED',EXPORT_SEALED:'EXPORT_CLEARED'};
     const adv=bars.find(b=>b.mb.ok&&next[b.status]);
     const avail=Object.values(d.lots).filter(l=>!l.used&&!l.flag&&l.arrived);
@@ -318,12 +384,13 @@ async function simStep(){
   }finally{simBusy=false}
 }
 function refreshLive(){const d=derive();const q=s=>document.querySelector(s);
+  if(view==='sat'&&q('#satside')){satD=d;q('#satside').innerHTML=satSide(d);bindSat()}
   if(view==='live'&&q('#livebody'))q('#livebody').innerHTML=liveBody(d);
   if(view==='dash'&&q('#dashbody'))q('#dashbody').innerHTML=dashBody(d);
   if(view==='track'&&q('#trackbody'))q('#trackbody').innerHTML=trackBody(d);
   if(view==='intel'&&q('#intelbody')){q('#intelbody').innerHTML=intelBody(d);bindIntel()}
   chainStat()}
-function simCtl(){if(simT){clearInterval(simT);simT=null}if(['live','dash','track','intel'].includes(view)&&liveOn)simT=setInterval(simStep,3000)}
+function simCtl(){if(simT){clearInterval(simT);simT=null}if(['live','dash','track','intel','sat'].includes(view)&&liveOn)simT=setInterval(simStep,3000)}
 
 // ---------- events
 
@@ -386,7 +453,7 @@ async function bind(){
     q('#bdetail').innerHTML=`<h2>Block ${b.height}</h2><div class="mono">hash ${b.hash}<br>prev ${b.prev}<br>merkle ${b.merkle}</div>${t?`<h2 style="margin-top:12px">Transaction ${t.type}</h2><div class="mono">actor ${t.actor} (${L.actors[t.actor].name})<br>txhash ${t.txhash}<br>sig ${t.sig.slice(0,64)}…<br>payload ${SK.canon(t.payload)}</div>`:'<p>Genesis block.</p>'}`});
   document.querySelectorAll('.mine').forEach(el=>el.onclick=()=>{const m=el.dataset.m;view='agent';render();setTimeout(()=>{const s=document.querySelector('#f_mine');if(s)s.value=m},0)});
 }
-async function render(){nav();simCtl();const d=derive();$('#view').innerHTML=await V[view](d);bind();chainStat()}
+async function render(){nav();simCtl();const d=derive();$('#view').innerHTML=await V[view](d);bind();if(view==='sat')satStart(d);chainStat()}
 $('#reset').onclick=async()=>{tab={};view='ops';await seed();render()};
 document.addEventListener('DOMContentLoaded',async()=>{await seed();render()});
 if(document.readyState!=='loading')(async()=>{await seed();render()})();
