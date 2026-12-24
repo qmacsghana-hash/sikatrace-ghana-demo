@@ -184,9 +184,10 @@ function bindScan(){if(ST.result){$('#again')&&($('#again').onclick=()=>{ST={};r
   startCam(c=>doVerify(c));$('#s_go').onclick=()=>{const c=parseCode($('#s_code').value);if(c)doVerify(c)};$('#s_code').onkeydown=e=>{if(e.key==='Enter')$('#s_go').click()};
   $('#s_file').onchange=e=>e.target.files[0]&&decodePhoto(e.target.files[0],doVerify);$$('[data-try]').forEach(b=>b.onclick=()=>doVerify(b.dataset.try))}
 async function doVerify(code){stopCam();ST={result:`<h1>Checking…</h1><div class="card"><div class="spin"></div><p class="center muted">Challenging the tag for ${esc(code)}</p></div>`};render();
-  const steps=[];const add=(ok,t,s)=>steps.push({ok,t,s});let result='UNKNOWN',head='',sub='',extra='';
+  const steps=[];const add=(ok,t,s)=>steps.push({ok,t,s});let result='UNKNOWN',head='',sub='',extra='',rl=null;
   const bar=BARS_SEED.find(b=>b.code===code),lots=lotsAll(),lot=lots[code],wb=WAYBILLS[code];
   await new Promise(r=>setTimeout(r,700));
+  let rb=null;if(!bar&&!lot&&!wb&&CH.live()){const rr=await CH.lookup(code);if(rr)rb=rr.bar||null,rl=rr.lot||null}
   if(bar){const tk=TAGS[code];const nonce=hex(crypto.getRandomValues(new Uint8Array(12)));add(true,'Bar found on the ledger','Serial '+code+' registered '+bar.date);
     const sk=code==='GH-00004-2026'&&tk.clone?tk.clone:tk.priv;const sig=hex(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},sk,enc.encode(nonce)));const ok=await sigOk(tk.pub,nonce,sig);
     add(true,'Random challenge sent','Nonce '+nonce.slice(0,12)+'…');add(ok,ok?'Tag signature matches the registered key':'Tag signature does NOT match the registered key',ok?'Only the original tag can produce this signature':'This tag is a copy. Do not accept the bar.');
@@ -201,8 +202,16 @@ async function doVerify(code){stopCam();ST={result:`<h1>Checking…</h1><div cla
     const c=CONC[lot.mine];add(!c||c.status==='Authorised',c?'Concession '+c.id+' '+c.status.toLowerCase():'Site not on the concession registry',c?c.name:'');add(!lot.flag&&lot.status!=='Blocked','Lot status: '+lot.status.toLowerCase(),lot.reason||'');
     const good=steps.every(s=>s.ok);result=good?'GENUINE':'HOLD';head=good?'VERIFIED LOT':'HOLD';sub=`${lot.grams} g · ${lot.fine}% · ${lot.mine}`}
   else if(wb){add(true,'Waybill found',code+' · '+wb.veh);add(wb.ok,wb.ok?'Waybill signature valid':wb.why,'Lot '+wb.lot);const l=lots[wb.lot];if(l)add(!l.flag&&l.status!=='Blocked','Lot '+wb.lot+': '+l.status.toLowerCase(),l.mine+' · '+l.grams+' g');result=steps.every(s=>s.ok)?'GENUINE':'HOLD';head=result==='GENUINE'?'VALID WAYBILL':'HOLD';sub=wb.veh}
+  else if(rb){add(true,'Bar found on the SikaTrace Ghana ledger','Serial '+code+' registered '+(rb.date||''));
+    add(true,'Registered weight '+rb.grams+' g · Au '+rb.purity+'%','Weigh the bar and compare');
+    const mbOk=!rb.note;add(mbOk,mbOk?'Mass balance cleared':'Mass balance not cleared',rb.note||'Refining loss inside tolerance');
+    const stOk=rb.status!=='REGISTERED';add(stOk,'Chain status: '+String(rb.status).replace('_',' ').toLowerCase(),stOk?'Vaulted or sealed by GoldBod':'Not yet vaulted. Not eligible for export.');
+    add(true,'Tag challenge not run','The tag key stays with the physical bar. Check the tag on the bar itself.');
+    const good=steps.every(s=>s.ok);result=good?'GENUINE':'HOLD';head=good?'FOUND ON LEDGER':'HOLD';sub=`${rb.grams} g · Au ${rb.purity}%`}
+  else if(rl){add(true,'Lot found on the SikaTrace Ghana ledger',code+' · '+(rl.mine||''));add(!rl.flag,'Lot status: '+String(rl.status||'').toLowerCase(),rl.reason||'');
+    const good=steps.every(s=>s.ok);result=good?'GENUINE':'HOLD';head=good?'VERIFIED LOT':'HOLD';sub=`${rl.grams} g · ${rl.mine||''}`}
   else{add(false,'Code not found on the ledger',code);add(false,'Not a registered bar, lot or waybill','It may be a forgery, a typing error or a record not yet synced');result='UNKNOWN';head='NOT FOUND';sub='Do not accept'}
-  await addRec('VERIFY',{code,result,kind:bar?'BAR':lot?'LOT':wb?'WAYBILL':'NONE'});
+  await addRec('VERIFY',{code,result,kind:bar||rb?'BAR':lot||rl?'LOT':wb?'WAYBILL':'NONE',via:rb||rl?'ledger':'device',grams:(bar||rb||{}).grams});
   const col=result==='GENUINE'?'ok':result==='HOLD'?'warn':'bad';
   ST={result:`<div class="verdict ${col}"><div class="vi">${result==='GENUINE'?'✓':result==='HOLD'?'!':'✗'}</div><div><b>${head}</b><br><small>${esc(sub)}</small></div></div><div class="card"><b class="code sm">${esc(code)}</b><div class="checks">${steps.map(s=>`<div class="ck ${s.ok?'ok':'no'}"><i>${s.ok?'✓':'✗'}</i><div><b>${esc(s.t)}</b><br><small>${esc(s.s)}</small></div></div>`).join('')}</div></div>${extra}${result!=='GENUINE'?CH.shareHTML('SikaTrace alert: '+head+' for '+code+' ('+sub+'). Scanned by '+S.user.name+'.','Report this result'):''}<button class="btn" id="again">Scan another</button><div class="tiny center">Result recorded and signed on this device (${S.recs[S.recs.length-1].id}).</div>`,bar};
   render();
@@ -257,8 +266,15 @@ function bindMore(){$('#cstate').innerHTML=({on:pill('connected','ok'),connectin
   if($('#m_inst'))$('#m_inst').onclick=async()=>{deferredInstall.prompt();deferredInstall=null;render()};
   $('#m_out').onclick=()=>{CH.disconnect();S.user=null;save();ST={};render()};$('#m_reset').onclick=()=>{if(confirm('Delete all records on this device?')){localStorage.removeItem(KEY);localStorage.removeItem('skt.devkey');load();CH.disconnect();ST={};render()}}}
 let syncing=false;
-async function sync(){if(syncing||!online())return;const q=S.recs.filter(r=>!r.synced);if(!q.length)return;syncing=true;setNet('Syncing…');
+async function sync(){if(syncing||!online())return;const q=S.recs.filter(r=>!r.synced);if(!q.length)return;
+  if(CH.hasServer()){ // real link to SikaTrace Ghana through the service
+    if(!CH.live())return;syncing=true;setNet('Syncing…');
+    const ok=CH.raw({t:'evt',recs:q.slice(0,50).map(r=>({id:r.id,type:r.type,payload:r.payload,ts:r.ts,user:r.user,role:r.role,prev:r.prev,hash:r.hash,sig:r.sig,pub:r.pub}))});
+    if(!ok){syncing=false;return}setTimeout(()=>{if(syncing){syncing=false;setNet()}},6000);return}
+  syncing=true;setNet('Syncing…');
   await new Promise(r=>setTimeout(r,900));q.forEach(r=>{r.synced=true;S.server.push({id:r.id,hash:r.hash,at:Date.now()})});save();syncing=false;setNet();toast(q.length+' record'+(q.length>1?'s':'')+' synced');if(tab==='more'||tab==='home'||tab==='hist'||tab==='lots')render()}
+function onSrv(m){if(m.t==='welcome'){sync();return}
+  if(m.t==='evtack'){const ids=new Set(m.ids||[]);let n=0;S.recs.forEach(r=>{if(ids.has(r.id)&&!r.synced){r.synced=true;n++;S.server.push({id:r.id,hash:r.hash,at:Date.now()})}});save();syncing=false;setNet();if(n)toast(n+' record'+(n>1?'s':'')+' sent to SikaTrace Ghana');if(S.recs.some(r=>!r.synced))setTimeout(sync,300);if(tab==='more'||tab==='home'||tab==='hist'||tab==='lots')render()}}
 function updateBadge(){const b=$('nav [data-tab=chat]');if(!b)return;let e=b.querySelector('.bdg');const n=CH.unread();if(n){if(!e){e=document.createElement('b');e.className='bdg';b.appendChild(e)}e.textContent=n}else if(e)e.remove()}
 function setNet(t){const n=$('#net');if(!n)return;const q=S.recs.filter(r=>!r.synced).length;n.className='pill '+(t?'info':online()?'ok':'warn');n.textContent=t||(online()?'Online'+(q?' · '+q+' waiting':''):'Offline'+(q?' · '+q+' saved':''))}
 
@@ -277,7 +293,7 @@ async function boot(){load();await tagKeys();
   if(S.user&&m){tab='scan';ST={};render();doVerify(parseCode(decodeURIComponent(m[1])))}
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(online())sync();if(S.user)CH.connect()}
-const CH=SKCHAT({getS:()=>S,save,render,toast,esc,D,pill,tab:()=>tab,net:()=>setNet(),badge:()=>updateBadge()});
-window.SKT={boot,doVerify,CH,get S(){return S}};
+const CH=SKCHAT({getS:()=>S,save,render,toast,esc,D,pill,tab:()=>tab,net:()=>setNet(),badge:()=>updateBadge(),onSrv:m=>onSrv(m)});
+window.SKT={boot,doVerify,addRec,CH,get S(){return S}};
 boot();
 })();

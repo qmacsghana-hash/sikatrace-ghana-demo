@@ -1,4 +1,4 @@
-const V='skt-field-v3',FILES=['./','index.html','style.css','assets.js','data.js','qr.min.js','jsqr.min.js','app.js','chat.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','fira400.woff2','fira600.woff2','fira700.woff2'];
+const V='skt-field-v4',FILES=['./','index.html','style.css','assets.js','data.js','qr.min.js','jsqr.min.js','app.js','chat.js','config.js','manifest.webmanifest','icon-192.png','icon-512.png','fira400.woff2','fira600.woff2','fira700.woff2'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request).then(res=>{const cp=res.clone();caches.open(V).then(c=>c.put(e.request,cp));return res}).catch(()=>caches.match('index.html'))))});

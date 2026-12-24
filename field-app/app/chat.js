@@ -48,9 +48,13 @@ window.addEventListener('online',()=>{if(S.user&&hasServer()&&!live()){retryN=0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.user&&hasServer()&&!live()&&conn!=='connecting'&&conn!=='denied'){retryN=0;connect()}});
 function disconnect(silent){clearTimeout(retryT);clearInterval(pingT);welcomed=false;if(ws){const w=ws;ws=null;try{w.close()}catch(e){}}if(!silent)setConn('off')}
 const live=()=>ws&&ws.readyState===1&&welcomed;
+const LK={};
+function raw(o){if(!live())return false;ws.send(JSON.stringify(o));return true}
+function lookup(code){return new Promise(res=>{if(!live())return res(null);const t=setTimeout(()=>{delete LK[code];res(null)},3500);LK[code]=m=>{clearTimeout(t);res(m)};ws.send(JSON.stringify({t:'lookup',code}))})}
 function onServer(m){
+  if(m.t==='evtack'||m.t==='lookup'){if(m.t==='lookup'&&LK[m.code]){LK[m.code](m);delete LK[m.code]}X.onSrv&&X.onSrv(m);return}
   if(m.t==='error'){toast(m.why||'Messaging error',1);welcomed=false;conn='denied';disconnect(true);setConn('denied');return}
-  if(m.t==='welcome'){welcomed=true;roster=m.users;(m.history||[]).forEach(x=>addMsg(x,true));cfg().since=m.now;save();setConn('on');flush();return}
+  if(m.t==='welcome'){welcomed=true;setTimeout(()=>X.onSrv&&X.onSrv({t:'welcome'}),300);roster=m.users;(m.history||[]).forEach(x=>addMsg(x,true));cfg().since=m.now;save();setConn('on');flush();return}
   if(m.t==='roster'){roster=m.users;if(X.tab()==='chat'&&!inInput())rerender();return}
   if(m.t==='msg'){addMsg(m.msg,false,m.echo);return}
   if(m.t==='status'){const mm=findMsg(m.id);if(mm){const rank={queued:0,sending:0,sent:1,delivered:2,read:3,failed:-1};if(m.status==='failed'||rank[m.status]>rank[mm.status||'queued']){mm.status=m.status;save();if(X.tab()==='chat'&&!inInput())rerender()}}return}
@@ -199,5 +203,5 @@ function bindShare(){$$('[data-sh]').forEach(b=>b.onclick=()=>{const t=SH[b.data
   else if(v==='wa')whatsapp(cp,t);else sendSms(cp,t)})}
 const unread=()=>Object.values(cfg().threads).reduce((s,t)=>s+(t.unread||0),0);
 function openThread(k){UI.thread=k;UI.sub='chats'}
-return{view,bind,connect,disconnect,unread,shareHTML,bindShare,sendText,phoneCall,sendSms,whatsapp,e164,state:()=>conn,live,cfg,hasServer,reset:()=>{UI.thread=null},openThread,call:startCall,dbg:()=>CALL&&CALL.pc?{c:CALL.pc.connectionState,i:CALL.pc.iceConnectionState,g:CALL.pc.iceGatheringState,s:CALL.pc.signalingState,st:CALL.state}:CALL?{st:CALL.state}:null,get callState(){return CALL&&CALL.state}}
+return{raw,lookup,view,bind,connect,disconnect,unread,shareHTML,bindShare,sendText,phoneCall,sendSms,whatsapp,e164,state:()=>conn,live,cfg,hasServer,reset:()=>{UI.thread=null},openThread,call:startCall,dbg:()=>CALL&&CALL.pc?{c:CALL.pc.connectionState,i:CALL.pc.iceConnectionState,g:CALL.pc.iceGatheringState,s:CALL.pc.signalingState,st:CALL.state}:CALL?{st:CALL.state}:null,get callState(){return CALL&&CALL.state}}
 };

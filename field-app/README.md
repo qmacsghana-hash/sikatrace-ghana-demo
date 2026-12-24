@@ -28,6 +28,13 @@ A `Dockerfile` is also included. For reliable in-app voice calls on mobile netwo
 ## Chat, voice and video calls
 The app has WhatsApp-style chat (ticks, photos, voice notes, typing, offline queue) and in-app voice and video calls (mute, camera off, flip camera), all through the messaging service above.
 
+## Link with SikaTrace Ghana
+The same service links the phone to the SikaTrace Ghana demo. In the demo open **Field app link**, enter the service address and access code, and press Connect. In the app enter the same details under **More → Messaging service**.
+- Records the phone signs (purchases, bar scans, site reports, checkpoints, intercepts, dispatches) are sent to the service and relayed live to the demo, which checks each signature in the browser and adds the record to its ledger.
+- The demo publishes its bars and lots to the service. A bar QR code that is not stored on the phone is looked up there, so a bar registered in SikaTrace Ghana can be scanned in the field.
+- Records made offline wait on the phone and are sent when it reconnects.
+- The service keeps the last events and the registry in `data.json`. Ledger state in the demo lives in the browser.
+
 ## Phone, SMS and WhatsApp
 Messages → Contacts / Dial can call any number with the phone's dialer, and open SMS or WhatsApp with the number and text filled in.
 Set `whatsapp:false` in `app/config.js` to hide the WhatsApp buttons. Put real numbers in `app/config.js` (`commandPhone`, `phones`). Numbers marked "demo number" are placeholders.
