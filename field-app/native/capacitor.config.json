@@ -1,0 +1,8 @@
+{
+  "appId": "org.midstrom.sikatrace",
+  "appName": "SikaTrace Field",
+  "webDir": "www",
+  "backgroundColor": "#0D0C0F",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": true }
+}

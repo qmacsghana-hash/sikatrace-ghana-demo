@@ -1,0 +1,63 @@
+name: Build SikaTrace Field Android app
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'field-app/**'
+      - '.github/workflows/field-app-android.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: field-app/native
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Copy the web app and sync the Android project
+        run: |
+          node scripts/copy-web.js
+          npx cap sync android
+
+      - name: Build the debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "SikaTrace-Field.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SikaTrace-Field-apk
+          path: field-app/native/SikaTrace-Field.apk
+
+      - name: Publish the APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete field-app-latest --yes --cleanup-tag || true
+          gh release create field-app-latest SikaTrace-Field.apk \
+            --title "SikaTrace Field (Android, debug build)" \
+            --notes "Debug-signed APK of the SikaTrace Field app, built by GitHub Actions from commit ${GITHUB_SHA::7}. Install by opening this file on an Android phone and allowing installs from this source. Demonstration build." \
+            --prerelease
