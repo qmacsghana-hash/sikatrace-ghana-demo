@@ -1,0 +1,14 @@
+# One-click hosting of the SikaTrace messaging service on Render (https://render.com).
+# New > Blueprint > pick this repository. The service runs from the field-app/server folder.
+services:
+  - type: web
+    name: sikatrace-messaging
+    runtime: node
+    rootDir: field-app/server
+    buildCommand: npm ci
+    startCommand: node server.js
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: SIKA_CODE
+        sync: false   # you will be asked for the shared access code when you create the service

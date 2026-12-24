@@ -8,6 +8,8 @@ window.SK_CONFIG={
   commandPhone:'',
   /* Optional real numbers for the licensed companies, keyed by licence number, e.g. {'GB-AGG-0001':'+233 24 123 4567'} */
   phones:{},
+  /* Show WhatsApp buttons (open WhatsApp with the number and message filled in). Set to false to hide them. */
+  whatsapp:true,
   /* ICE servers for in-app voice calls. Add a TURN server for reliable calls on mobile networks. */
   ice:[{urls:'stun:stun.l.google.com:19302'}]
 };

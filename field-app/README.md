@@ -22,10 +22,14 @@ SIKA_CODE=2027 PORT=8080 node server.js
 ```
 Put it behind HTTPS (for example Render, Fly.io, Railway or a VPS with Caddy) so phones connect with `wss://your-host`.
 Then enter that address and the access code in the app: **More → Messaging service**, or set `server` and `code` in `app/config.js`.
-A `Dockerfile` is included. For reliable in-app voice calls on mobile networks, add a TURN server to `ice` in `app/config.js`.
+**Easiest:** on render.com choose New → Blueprint and pick this repository; `render.yaml` sets up the service and asks you for the access code. Render gives you an `https://…onrender.com` address; enter it as `wss://…onrender.com` in the app. The free plan sleeps when idle, so the first connection can take about a minute.
+A `Dockerfile` is also included. For reliable in-app voice calls on mobile networks, add a TURN server to `ice` in `app/config.js`.
+
+## Chat, voice and video calls
+The app has WhatsApp-style chat (ticks, photos, voice notes, typing, offline queue) and in-app voice and video calls (mute, camera off, flip camera), all through the messaging service above.
 
 ## Phone, SMS and WhatsApp
 Messages → Contacts / Dial can call any number with the phone's dialer, and open SMS or WhatsApp with the number and text filled in.
-Put real numbers in `app/config.js` (`commandPhone`, `phones`). Numbers marked "demo number" are placeholders.
+Set `whatsapp:false` in `app/config.js` to hide the WhatsApp buttons. Put real numbers in `app/config.js` (`commandPhone`, `phones`). Numbers marked "demo number" are placeholders.
 
 All data and licence numbers are invented. Prepared by Midstrom – Technology Services.
