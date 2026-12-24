@@ -46,7 +46,7 @@ const hashN=s=>{let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imu
 const rng=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
 const SITES0=[[6.45,-2.30,41,'Ankobra headwaters'],[6.10,-2.12,18,'Offin river bank'],[10.08,-2.63,12,'Nadowli plateau'],[5.57,-2.02,26,'Wassa river bank'],[7.15,-2.25,33,'Tano river bank'],[5.80,-1.42,15,'Pra river bank'],[9.90,-1.05,9,'Talensi outskirts'],[5.31,-1.98,7,'Tarkwa pit edge']];
 let L,backup=null,view='ops',tab={},liveOn=true,simT=null,simBusy=false,lastMine=null,siteN=0;
-const NAV=[['ops','National command centre'],['dash','Live dashboard'],['live','Live tracker'],['track','Chain of custody'],['intel','Illegal activity map'],['sat','Satellite monitor'],['agent','Buyer agent app'],['conc','Authorised concessions'],['bar','Gold bar tagging'],['mb','Mass balance'],['verify','Verify a bar'],['trace','Lot passport'],['alerts','Galamsey alerts'],['rev','Revenue model'],['chain','Blockchain explorer']];
+const NAV=[['ops','National command centre'],['dash','Live dashboard'],['live','Live tracker'],['track','Chain of custody'],['intel','Illegal activity map'],['sat','Satellite monitor'],['gmap','Google Maps live'],['agent','Buyer agent app'],['conc','Authorised concessions'],['bar','Gold bar tagging'],['mb','Mass balance'],['verify','Verify a bar'],['trace','Lot passport'],['alerts','Galamsey alerts'],['rev','Revenue model'],['chain','Blockchain explorer']];
 
 function derive(){
   const ev=L.events(),lots={},bars={},alerts=[],exp=[],sites=[],icpt=[];
@@ -121,7 +121,17 @@ function mapSVG(d,opts={}){
   if(LY.veh)extra+=Object.values(d.lots).filter(l=>l.dispatch&&!l.arrived&&!l.used).map(l=>{const pos=l.lastCp?CPS[l.lastCp]:G.mineLL[l.mine];if(!pos)return'';const[x,y]=prj(pos[0],pos[1]);return`<g><title>${l.dispatch.vehicle} · ${l.lot} · ${l.grams} g</title><circle cx="${x+4}" cy="${y-4}" r="4.5" fill="#386890" stroke="#fff" stroke-width="1.5"/></g>`}).join('');
   if(LY.icpt)extra+=(d.icpt||[]).map(i=>{const[x,y]=prj(i.lat,i.lon);return`<g><title>${i.id} ${i.vehicle} ${i.grams} g: ${i.reason}</title><path d="M${x-5} ${y-5}L${x+5} ${y+5}M${x+5} ${y-5}L${x-5} ${y+5}" stroke="${i.status==='OPEN'?'#C00828':'#999'}" stroke-width="3"/></g>`}).join('');
   return`<svg viewBox="0 0 ${G.W} ${G.H}" style="width:100%;max-height:${opts.h||560}px">${reg}${extra}<polygon points="${rp}" fill="#287848" fill-opacity=".28" stroke="#287848" stroke-dasharray="4 3"/><text x="${prj(6.3,-2.5)[0]}" y="${prj(6.3,-2.5)[1]-70}" font-size="8" fill="#1d5c36">Protected forest reserve (illustrative)</text>${ms}${cs}</svg>`}
-function bar3d(b,small){return`<div class="bar3d"><div class="tp"></div><div class="fr">GOLDBOD · ACCRA<small>${b.grams} g · Au ${b.purity}</small><span class="sn">${b.bar}</span><span class="tag">NFC·UHF<br>SECURE TAG</span></div></div>`}
+const BH=[[0.5391509247066226,-0.13279152245438616,292],[-0.16747305124051692,0.40763021834807506,303],[4.6497535281024596e-05,-0.00019698329274024694,1]];
+function barQR(seed){let h=0;for(const c of String(seed))h=(h*31+c.charCodeAt(0))>>>0;let r='';const n=9,c=8;for(let i=0;i<n;i++)for(let j=0;j<n;j++){h=(h*1664525+1013904223)>>>0;const on=(i<3&&j<3)?(i===0||i===2||j===0||j===2||(i===1&&j===1)):(h>>>28)<8;if(on)r+=`<rect x="${5+i*c}" y="${5+j*c}" width="${c}" height="${c}"/>`}return`<svg viewBox="0 0 86 86" width="86" height="86" style="display:block"><rect width="86" height="86" fill="#fafafa"/><g fill="#101010">${r}</g></svg>`}
+function bar3d(b,small,annot){
+  const W=small?250:380,s=W/868,m=BH,Hh=Math.round(476*s);
+  const mt=`matrix3d(${m[0][0]*s},${m[1][0]*s},0,${m[2][0]},${m[0][1]*s},${m[1][1]*s},0,${m[2][1]},0,0,1,0,${m[0][2]*s},${m[1][2]*s},0,1)`;
+  const pr=(x,y)=>{const w=m[2][0]*x+m[2][1]*y+1;return[(m[0][0]*x+m[0][1]*y+m[0][2])/w*s,(m[1][0]*x+m[1][1]*y+m[1][2])/w*s]};
+  const ink='color:#684808;text-shadow:2px 2px 0 rgba(255,240,170,.6);font-weight:700';
+  const face=`<div class="bface" style="width:1100px;height:300px;transform-origin:0 0;transform:${mt}"><div style="left:470px;top:70px;transform:translate(-50%,-50%);font-size:78px;${ink}">GOLDBOD · GHANA</div><div style="left:470px;top:150px;transform:translate(-50%,-50%);font-size:40px;${ink}">${b.grams} g · Au ${b.purity}</div><div style="left:60px;top:250px;transform:translateY(-50%);font-size:32px;${ink}">${b.bar}</div><div style="left:700px;top:190px;width:86px;height:86px">${barQR(b.bar)}</div><div style="left:810px;top:190px;width:230px;height:86px;box-sizing:border-box;background:#101018;border:4px solid #BE9632;border-radius:10px;color:#D6AA3C;font-size:27px;font-weight:700;text-align:center;line-height:78px">NFC + UHF TAG</div><div style="left:888px;top:18px;width:84px;height:84px;border-radius:50%;border:4px solid #e6e6ff;background:conic-gradient(#78bedc,#ff78c8,#78ffc8,#ffe678,#78bedc);color:#fff;font-size:26px;font-weight:700;text-align:center;line-height:76px">GB</div></div>`;
+  const mk=annot?[[1,25,250],[2,95,150],[3,925,292],[4,743,284],[5,930,60]].map(([n,x,y])=>{const[px,py]=pr(x,y);return`<span class="bmk" style="left:${px}px;top:${py}px">${n}</span>`}).join(''):'';
+  const lg=annot?`<div class="blegend" style="width:${W+40}px;margin:6px auto 0"><span><b>1</b> Laser-engraved serial and hallmark</span><span><b>2</b> Fineness and weight, read by camera</span><span><b>3</b> Tamper-evident NFC + UHF tag (ECC key)</span><span><b>4</b> QR code for quick checks</span><span><b>5</b> Holographic seal; breaks if removed</span></div>`:'';
+  return`<div class="barimg" style="width:${W}px;height:${Hh}px"><img src="goldbar.png" alt="Gold bar" width="${W}"><div class="bfwrap">${face}</div>${mk}</div>${lg}`}
 function feedHTML(d,n=8){return d.ev.slice(-n).reverse().map(e=>`<div><span class="pill info">${e.type}</span> <b>${e.payload.lot||e.payload.bar||''}</b> <small>${e.actor} · block ${e.height} · <span class="hash">${e.txhash.slice(0,10)}</span></small></div>`).join('')}
 
 // ---------- views
@@ -156,7 +166,7 @@ V.bar=async d=>{
   const bars=Object.values(d.bars);
   return`<h1>Gold bar tagging</h1><p class="sub">At the refinery, lots are combined into a bar. The bar gets an engraved serial, a hallmark and a secure NFC/UHF tag whose public key is written to the chain.</p>
   <div class="grid g2"><div class="card"><h2>1 · Select source lots</h2>${avail.length?`<table><tr><th></th><th>Lot</th><th>Mine</th><th>g</th></tr>${avail.map(l=>`<tr><td><input type="checkbox" class="lotsel" value="${l.lot}" style="width:auto"></td><td>${l.lot}</td><td>${l.mine}</td><td>${l.grams}</td></tr>`).join('')}</table><label>Refined bar weight from the scale (g)</label><input id="m_out" type="number" step="0.1"><div id="m_prev" style="margin-top:10px"></div><div style="margin-top:12px"><button class="btn" id="mint">Refine, engrave and tag bar</button> <button class="btn dk" id="mint_bad">Try: 8% heavier than inputs</button></div><div class="tiny" style="color:#777;margin-top:6px">Mass balance rule: refined weight must be 96.0% to 99.5% of the traced input. Anything else is held for investigation.</div>`:'<p>No unassigned lots. Record purchases in the Buyer agent app first.</p>'}</div>
-  <div class="card"><h2>2 · Tagged bars</h2>${bars.length?bars.slice().reverse().map(b=>`<div style="margin-bottom:12px">${bar3d(b)}<div style="text-align:center"><span class="pill ${b.status==='REGISTERED'?'warn':'ok'}">${b.status}</span> <span class="pill ${b.mb.ok?'ok':'bad'}">${b.mb.ok?'Mass balance '+(100-b.mb.lossPct).toFixed(1)+'% yield':'MASS BALANCE FAILED'}</span> <small>${b.lots.length} source lots</small>${b.mb.ok?'':'<div class="tiny" style="color:#a00620">'+b.mb.note+'</div>'}</div><div style="text-align:center;margin-top:6px">${!b.mb.ok?`<button class="btn gn" data-act="MB_CLEARED" data-bar="${b.bar}">Release after investigation</button>`:''}${b.mb.ok&&b.status==='REGISTERED'?`<button class="btn dk" data-act="VAULT_IN" data-bar="${b.bar}">Vault in</button>`:''} ${b.status==='VAULT_IN'?`<button class="btn dk" data-act="EXPORT_SEALED" data-bar="${b.bar}">Seal for export</button>`:''} ${b.status==='EXPORT_SEALED'?`<button class="btn gn" data-act="EXPORT_CLEARED" data-bar="${b.bar}">Customs clear</button>`:''}</div></div>`).join(''):'<p>No bars yet.</p>'}</div></div>`};
+  <div class="card"><h2>2 · Tagged bars</h2>${bars.length?bars.slice().reverse().map((b,bi)=>`<div style="margin-bottom:12px">${bar3d(b,false,bi===0)}<div style="text-align:center"><span class="pill ${b.status==='REGISTERED'?'warn':'ok'}">${b.status}</span> <span class="pill ${b.mb.ok?'ok':'bad'}">${b.mb.ok?'Mass balance '+(100-b.mb.lossPct).toFixed(1)+'% yield':'MASS BALANCE FAILED'}</span> <small>${b.lots.length} source lots</small>${b.mb.ok?'':'<div class="tiny" style="color:#a00620">'+b.mb.note+'</div>'}</div><div style="text-align:center;margin-top:6px">${!b.mb.ok?`<button class="btn gn" data-act="MB_CLEARED" data-bar="${b.bar}">Release after investigation</button>`:''}${b.mb.ok&&b.status==='REGISTERED'?`<button class="btn dk" data-act="VAULT_IN" data-bar="${b.bar}">Vault in</button>`:''} ${b.status==='VAULT_IN'?`<button class="btn dk" data-act="EXPORT_SEALED" data-bar="${b.bar}">Seal for export</button>`:''} ${b.status==='EXPORT_SEALED'?`<button class="btn gn" data-act="EXPORT_CLEARED" data-bar="${b.bar}">Customs clear</button>`:''}</div></div>`).join(''):'<p>No bars yet.</p>'}</div></div>`};
 V.verify=async d=>{
   const bars=Object.values(d.bars);const sel=tab.vbar||(bars[0]&&bars[0].bar);
   return`<h1>Verify a bar</h1><p class="sub">A buyer, banker or customs officer scans the tag. The tag proves it holds the private key registered on the chain by signing a fresh random challenge.</p>
@@ -335,6 +345,51 @@ function satStart(d){satD=d;satBG=null;if(satRAF)cancelAnimationFrame(satRAF);sa
   bindSat()}
 function bindSat(){document.querySelectorAll('[data-sel]').forEach(r=>r.onclick=e=>{if(e.target.closest('button'))return;satSel=r.dataset.sel;refreshLive()});
   document.querySelectorAll('[data-satact]').forEach(b=>b.onclick=async()=>{await L.submit('SITE_ACTION',{id:b.dataset.satact,action:'FIELD_TEAM_DISPATCHED'},'GB-OPS');backup=JSON.stringify(L.blocks);refreshLive()})}
+
+// ---------- Google Maps live
+let gmSel='mine:Prestea',gmType='m',gmZ=13,gmFollow=false,gmLast='',gmTick=0,gmSig='';
+const dms=(v,p,n)=>{const a=Math.abs(v),dg=Math.floor(a),mn=Math.floor((a-dg)*60),sc=((a-dg)*60-mn)*60;return dg+'° '+mn+'′ '+sc.toFixed(1)+'″ '+(v>=0?p:n)};
+const gmNum=l=>parseInt(String(l.lot).replace(/\D/g,''))||0;
+function gmObjs(d){const o=[];
+  Object.keys(G.mineLL).forEach(m=>{const c=CONC[m];o.push({k:'mine:'+m,g:'Mines and concessions',n:m+(c?' · '+c.id:''),t:'Mine',lat:G.mineLL[m][0],lon:G.mineLL[m][1],note:c?c.name+' · '+c.status+' · '+c.region:''})});
+  Object.keys(CPS).forEach(c=>o.push({k:'cp:'+c,g:'Checkpoints and depots',n:c,t:'Checkpoint',lat:CPS[c][0],lon:CPS[c][1],note:'Waybill scan point on the route to Accra'}));
+  Object.values(d.lots).filter(l=>l.dispatch&&!l.arrived&&!l.used).forEach(l=>{const pos=l.lastCp?CPS[l.lastCp]:G.mineLL[l.mine];if(!pos)return;const t=Date.now()/1000,h=gmNum(l);
+    o.push({k:'veh:'+l.lot,g:'Moving vehicles (simulated GPS)',n:l.dispatch.vehicle+' · '+l.lot,t:'Vehicle',lat:+(pos[0]+Math.sin(t/23+h)*.0012).toFixed(6),lon:+(pos[1]+Math.cos(t/29+h)*.0012).toFixed(6),note:l.grams+' g · from '+l.mine+' · last scan: '+(l.lastCp||'mine gate'),veh:1})});
+  (d.sites||[]).slice(-14).reverse().forEach(x=>o.push({k:'site:'+x.id,g:'Satellite detections and galamsey sites',n:x.id+' · '+x.cls.label,t:'Detection',lat:+x.lat,lon:+x.lon,note:x.ha+' ha · '+x.status}));
+  (d.icpt||[]).forEach(i=>o.push({k:'ic:'+i.id,g:'Intercepted vehicles',n:i.id+' · '+i.vehicle,t:'Interception',lat:+i.lat,lon:+i.lon,note:i.grams+' g · '+i.reason}));
+  return o}
+const gmUrl=(o)=>`https://www.google.com/maps?q=${o.lat},${o.lon}&z=${gmZ}&t=${gmType}&output=embed`;
+function gmInfo(d,o,os){
+  const q=`${o.lat},${o.lon}`,ns=o.lat>=0?'N':'S',ew=o.lon>=0?'E':'W';
+  const row=(a,b)=>`<tr><td style="color:#777;width:38%">${a}</td><td><b>${b}</b></td></tr>`;
+  const veh=os.filter(x=>x.veh);
+  return`<table style="margin-bottom:8px">${row('Selected',o.n)}${row('Type',o.t)}${row('Latitude',o.lat.toFixed(6)+'° '+ns)}${row('Longitude',o.lon.toFixed(6)+'° '+ew)}${row('Degrees, minutes, seconds',dms(o.lat,'N','S')+'<br>'+dms(o.lon,'E','W'))}${row('Decimal pair',`<span id="gm_pair">${q}</span>`)}${row('Details',o.note||'-')}</table>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn dk" id="gm_copy">Copy coordinates</button><a class="btn lt" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${q}">Open in Google Maps</a><a class="btn lt" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${q}">Directions</a><a class="btn lt" target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${q}">Street View</a></div>
+  <h2 style="margin:6px 0 6px;font-size:14px">Live coordinates, moving vehicles</h2>
+  ${veh.length?`<table><tr><th>Vehicle · lot</th><th class="r">Latitude</th><th class="r">Longitude</th></tr>${veh.map(v=>`<tr data-gm="${v.k}" style="cursor:pointer;${v.k===o.k?'background:#fdeaee':''}"><td>${v.n}</td><td class="r">${v.lat.toFixed(5)}</td><td class="r">${v.lon.toFixed(5)}</td></tr>`).join('')}</table>`:'<p class="sub">No vehicle is on the road at the moment. New dispatches appear here every few seconds.</p>'}`}
+function gmOptions(os,sel){const gs={};os.forEach(o=>(gs[o.g]=gs[o.g]||[]).push(o));return Object.keys(gs).map(g=>`<optgroup label="${g}">${gs[g].map(o=>`<option value="${o.k}" ${o.k===sel?'selected':''}>${o.n}</option>`).join('')}</optgroup>`).join('')}
+V.gmap=async d=>{const os=gmObjs(d);if(!os.find(o=>o.k===gmSel))gmSel=os[0].k;const o=os.find(x=>x.k===gmSel);gmLast=gmUrl(o);
+  return`<div class="row" style="margin-bottom:10px"><div><h1 style="margin:0">Google Maps live</h1><p class="sub" style="margin:0">Live Google Maps view of any mine, checkpoint, satellite detection or moving vehicle, with its latitude and longitude.</p></div><div style="flex:0 0 auto;text-align:right"><span class="live" id="liveflag"><i></i>LIVE</span> <button class="btn dk" id="livetoggle" style="margin-left:10px">${liveOn?'Pause':'Resume'}</button></div></div>
+  <div class="grid g12"><div class="card"><h2 style="margin:0 0 8px" id="gm_title">${o.n}</h2><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn ${gmType==='m'?'dk':'lt'}" data-gt="m">Map</button><button class="btn ${gmType==='k'?'dk':'lt'}" data-gt="k">Satellite</button><button class="btn ${gmType==='h'?'dk':'lt'}" data-gt="h">Hybrid</button><button class="btn lt" id="gm_zo">Zoom out −</button><button class="btn lt" id="gm_zi">Zoom in +</button></div>
+  <iframe id="gmf" title="Google Maps" src="${gmLast}" style="width:100%;height:540px;border:0;border-radius:8px;background:#e8e4dc" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+  <div class="tiny" style="color:#777;font-size:12px;margin-top:6px">Map data © Google. Needs an internet connection. Positions of mines, checkpoints and detections come from the demo ledger; vehicle GPS is simulated.</div></div>
+  <div class="card"><label>Choose a location</label><select id="gm_obj" style="margin-bottom:8px">${gmOptions(os,gmSel)}</select><div style="margin:2px 0 12px;font-weight:600;font-size:14px"><input type="checkbox" id="gm_follow" style="width:auto;margin-right:8px" ${gmFollow?'checked':''}>Follow moving vehicles live</div><div id="gminfo">${gmInfo(d,o,os)}</div></div></div>`}
+function gmSelect(d,k,reload){const os=gmObjs(d),o=os.find(x=>x.k===k)||os[0];gmSel=o.k;const q=s=>document.querySelector(s);
+  if(q('#gm_title'))q('#gm_title').textContent=o.n;const u=gmUrl(o);if(q('#gmf')&&(reload||u!==gmLast)){gmLast=u;q('#gmf').src=u}
+  if(q('#gminfo')){q('#gminfo').innerHTML=gmInfo(d,o,os);bindGmInfo(d)}
+  const sg=os.map(x=>x.k).join('|');if(q('#gm_obj')&&sg!==gmSig&&document.activeElement!==q('#gm_obj')){gmSig=sg;q('#gm_obj').innerHTML=gmOptions(os,gmSel)}else if(q('#gm_obj'))q('#gm_obj').value=gmSel}
+function gmRefresh(d){const os=gmObjs(d);gmTick++;
+  if(gmFollow){const vs=os.filter(x=>x.veh);if(vs.length){const cur=vs.find(x=>x.k===gmSel)||vs[gmTick%vs.length];if(gmTick%2===0||cur.k!==gmSel){gmSelect(d,cur.k,true);return}}}
+  gmSelect(d,gmSel,false)}
+function bindGmInfo(d){const q=s=>document.querySelector(s);
+  if(q('#gm_copy'))q('#gm_copy').onclick=()=>{const t=q('#gm_pair').textContent;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).catch(()=>{}).finally(()=>{q('#gm_copy').textContent='Copied: '+t;setTimeout(()=>{if(q('#gm_copy'))q('#gm_copy').textContent='Copy coordinates'},1800)})};
+  document.querySelectorAll('[data-gm]').forEach(r=>r.onclick=()=>{gmFollow=false;const c=q('#gm_follow');if(c)c.checked=false;gmSelect(derive(),r.dataset.gm,true)})}
+function bindGm(d){const q=s=>document.querySelector(s);gmSig='';
+  q('#gm_obj').onchange=e=>{gmFollow=false;q('#gm_follow').checked=false;gmSelect(derive(),e.target.value,true)};
+  q('#gm_follow').onchange=e=>{gmFollow=e.target.checked;if(gmFollow)gmRefresh(derive())};
+  document.querySelectorAll('[data-gt]').forEach(b=>b.onclick=()=>{gmType=b.dataset.gt;document.querySelectorAll('[data-gt]').forEach(x=>{x.classList.toggle('dk',x.dataset.gt===gmType);x.classList.toggle('lt',x.dataset.gt!==gmType)});gmSelect(derive(),gmSel,true)});
+  q('#gm_zi').onclick=()=>{gmZ=Math.min(19,gmZ+1);gmSelect(derive(),gmSel,true)};q('#gm_zo').onclick=()=>{gmZ=Math.max(5,gmZ-1);gmSelect(derive(),gmSel,true)};
+  bindGmInfo(d)}
 async function addScenePatch(){
   const d=derive(),n=Math.max(siteN,d.sites.length)+1;siteN=n;let px,py;const inside=Math.random()<.22;
   for(let k=0;k<40;k++){px=40+Math.random()*560;py=30+Math.random()*360;if(inLic(px,py)===inside&&riverDist(px,py)>40)break}
@@ -356,7 +411,7 @@ async function addIntercept(){
   await L.submit('TRANSPORT_INTERCEPT',{id:'IC-'+String(n).padStart(3,'0'),vehicle:plate(),cp,grams:Math.round(150+Math.random()*750),reason:rs[Math.floor(Math.random()*rs.length)],lat:CPS[cp][0],lon:CPS[cp][1]},'TF-01');
 }
 async function simStep(){
-  if(simBusy||!['live','dash','track','intel','sat'].includes(view)||!liveOn)return;simBusy=true;
+  if(simBusy||!['live','dash','track','intel','sat','gmap'].includes(view)||!liveOn)return;simBusy=true;
   try{
     if(view==='sat'&&Math.random()<.65){await addScenePatch();backup=JSON.stringify(L.blocks);refreshLive();return}
     const d=derive(),bars=Object.values(d.bars),next={REGISTERED:'VAULT_IN',VAULT_IN:'EXPORT_SEALED',EXPORT_SEALED:'EXPORT_CLEARED'};
@@ -385,12 +440,13 @@ async function simStep(){
 }
 function refreshLive(){const d=derive();const q=s=>document.querySelector(s);
   if(view==='sat'&&q('#satside')){satD=d;q('#satside').innerHTML=satSide(d);bindSat()}
+  if(view==='gmap'&&q('#gminfo'))gmRefresh(d);
   if(view==='live'&&q('#livebody'))q('#livebody').innerHTML=liveBody(d);
   if(view==='dash'&&q('#dashbody'))q('#dashbody').innerHTML=dashBody(d);
   if(view==='track'&&q('#trackbody'))q('#trackbody').innerHTML=trackBody(d);
   if(view==='intel'&&q('#intelbody')){q('#intelbody').innerHTML=intelBody(d);bindIntel()}
   chainStat()}
-function simCtl(){if(simT){clearInterval(simT);simT=null}if(['live','dash','track','intel','sat'].includes(view)&&liveOn)simT=setInterval(simStep,3000)}
+function simCtl(){if(simT){clearInterval(simT);simT=null}if(['live','dash','track','intel','sat','gmap'].includes(view)&&liveOn)simT=setInterval(simStep,3000)}
 
 // ---------- events
 
@@ -453,7 +509,7 @@ async function bind(){
     q('#bdetail').innerHTML=`<h2>Block ${b.height}</h2><div class="mono">hash ${b.hash}<br>prev ${b.prev}<br>merkle ${b.merkle}</div>${t?`<h2 style="margin-top:12px">Transaction ${t.type}</h2><div class="mono">actor ${t.actor} (${L.actors[t.actor].name})<br>txhash ${t.txhash}<br>sig ${t.sig.slice(0,64)}…<br>payload ${SK.canon(t.payload)}</div>`:'<p>Genesis block.</p>'}`});
   document.querySelectorAll('.mine').forEach(el=>el.onclick=()=>{const m=el.dataset.m;view='agent';render();setTimeout(()=>{const s=document.querySelector('#f_mine');if(s)s.value=m},0)});
 }
-async function render(){nav();simCtl();const d=derive();$('#view').innerHTML=await V[view](d);bind();if(view==='sat')satStart(d);chainStat()}
+async function render(){nav();simCtl();const d=derive();$('#view').innerHTML=await V[view](d);bind();if(view==='sat')satStart(d);if(view==='gmap')bindGm(d);chainStat()}
 $('#reset').onclick=async()=>{tab={};view='ops';await seed();render()};
 document.addEventListener('DOMContentLoaded',async()=>{await seed();render()});
 if(document.readyState!=='loading')(async()=>{await seed();render()})();
